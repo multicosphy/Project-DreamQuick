@@ -1,0 +1,171 @@
+package com.dreamquick.app.di
+
+import android.content.Context
+import androidx.datastore.preferences.preferencesDataStoreFile
+import androidx.room.Room
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.dreamquick.core.audio.MediaPlayerAudioPlaybackController
+import com.dreamquick.core.audio.PlatformAudioRecorder
+import com.dreamquick.core.audio.DefaultTextPostProcessor
+import com.dreamquick.core.audio.RuleBasedLexiconCorrector
+import com.dreamquick.core.audio.RuleBasedPunctuationRestorer
+import com.dreamquick.core.audio.SherpaAssetInstaller
+import com.dreamquick.core.audio.SherpaModelManager
+import com.dreamquick.core.audio.SherpaOnnxAsrEngine
+import com.dreamquick.core.audio.SherpaOnnxEngineConfig
+import com.dreamquick.core.database.db.DreamDatabase
+import com.dreamquick.core.database.db.DreamDatabaseMigrations
+import com.dreamquick.core.database.repository.RoomAiResultRepository
+import com.dreamquick.core.database.repository.RoomAudioRepository
+import com.dreamquick.core.database.repository.RoomDreamRepository
+import com.dreamquick.core.database.repository.RoomLexiconRepository
+import com.dreamquick.core.database.repository.RoomProcessingJobRepository
+import com.dreamquick.core.database.repository.RoomTranscriptRepository
+import com.dreamquick.core.domain.ai.AiPostProcessor
+import com.dreamquick.core.domain.asr.AsrEngine
+import com.dreamquick.core.datastore.settings.UserPreferencesDataSource
+import com.dreamquick.core.domain.playback.AudioPlaybackController
+import com.dreamquick.core.domain.recorder.AudioRecorder
+import com.dreamquick.core.domain.repository.AiResultRepository
+import com.dreamquick.core.domain.repository.AudioRepository
+import com.dreamquick.core.domain.repository.DreamRepository
+import com.dreamquick.core.domain.repository.LexiconRepository
+import com.dreamquick.core.domain.repository.ProcessingJobRepository
+import com.dreamquick.core.domain.repository.SettingsRepository
+import com.dreamquick.core.domain.repository.TranscriptRepository
+import com.dreamquick.core.domain.transcript.LexiconCorrector
+import com.dreamquick.core.domain.transcript.PunctuationRestorer
+import com.dreamquick.core.domain.transcript.TextPostProcessor
+import com.dreamquick.core.domain.usecase.ApplyLexiconCorrectionUseCase
+import com.dreamquick.core.domain.usecase.ConfirmReviewUseCase
+import com.dreamquick.core.domain.usecase.GenerateAiCandidatesUseCase
+import com.dreamquick.core.domain.usecase.GetAsrAvailabilityUseCase
+import com.dreamquick.core.domain.usecase.PauseAudioUseCase
+import com.dreamquick.core.domain.usecase.PlayAudioUseCase
+import com.dreamquick.core.domain.usecase.StartRecordingUseCase
+import com.dreamquick.core.domain.usecase.StopRecordingUseCase
+import com.dreamquick.core.domain.usecase.TranscribeDreamUseCase
+import com.dreamquick.core.domain.usecase.UpdateDreamTitleUseCase
+import com.dreamquick.core.domain.usecase.UpdateTranscriptUseCase
+
+class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
+    private val sherpaOnnxEngineConfig = SherpaOnnxEngineConfig()
+    private val sherpaAssetInstaller = SherpaAssetInstaller(
+        context = appContext,
+        config = sherpaOnnxEngineConfig,
+    )
+    private val sherpaModelManager = SherpaModelManager(
+        installer = sherpaAssetInstaller,
+        config = sherpaOnnxEngineConfig,
+    )
+
+    private val database: DreamDatabase = Room.databaseBuilder(
+        appContext,
+        DreamDatabase::class.java,
+        "dream_quick.db",
+    ).addMigrations(
+        DreamDatabaseMigrations.MIGRATION_4_5,
+        DreamDatabaseMigrations.MIGRATION_5_6,
+    ).build()
+
+    private val recorderDataStore = PreferenceDataStoreFactory.create(
+        produceFile = { appContext.preferencesDataStoreFile("app_settings.preferences_pb") },
+    )
+
+    val dreamRepository: DreamRepository = RoomDreamRepository(
+        database = database,
+        dreamEntryDao = database.dreamEntryDao(),
+        dreamAudioAssetDao = database.dreamAudioAssetDao(),
+    )
+
+    val audioRepository: AudioRepository = RoomAudioRepository(
+        dreamAudioAssetDao = database.dreamAudioAssetDao(),
+    )
+
+    val settingsRepository: SettingsRepository = UserPreferencesDataSource(
+        dataStore = recorderDataStore,
+    )
+
+    val transcriptRepository: TranscriptRepository = RoomTranscriptRepository(
+        dreamTranscriptDao = database.dreamTranscriptDao(),
+    )
+
+    val processingJobRepository: ProcessingJobRepository = RoomProcessingJobRepository(
+        processingJobDao = database.processingJobDao(),
+    )
+
+    val lexiconRepository: LexiconRepository = RoomLexiconRepository(
+        userLexiconItemDao = database.userLexiconItemDao(),
+    )
+
+    val aiResultRepository: AiResultRepository = RoomAiResultRepository(
+        aiResultDao = database.aiResultDao(),
+    )
+
+    val audioRecorder: AudioRecorder = PlatformAudioRecorder(appContext)
+    val audioPlaybackController: AudioPlaybackController = MediaPlayerAudioPlaybackController(appContext)
+    val punctuationRestorer: PunctuationRestorer = RuleBasedPunctuationRestorer()
+    val textPostProcessor: TextPostProcessor = DefaultTextPostProcessor(
+        punctuationRestorer = punctuationRestorer,
+    )
+    val lexiconCorrector: LexiconCorrector = RuleBasedLexiconCorrector()
+    val asrEngine: AsrEngine = SherpaOnnxAsrEngine(
+        modelManager = sherpaModelManager,
+        config = sherpaOnnxEngineConfig,
+    )
+    val aiPostProcessor: AiPostProcessor = StubAiPostProcessor()
+
+    val applyLexiconCorrectionUseCase = ApplyLexiconCorrectionUseCase(
+        lexiconRepository = lexiconRepository,
+        lexiconCorrector = lexiconCorrector,
+    )
+
+    val startRecordingUseCase = StartRecordingUseCase(
+        audioRecorder = audioRecorder,
+    )
+
+    val stopRecordingUseCase = StopRecordingUseCase(
+        dreamRepository = dreamRepository,
+        audioRecorder = audioRecorder,
+    )
+
+    val transcribeDreamUseCase = TranscribeDreamUseCase(
+        dreamRepository = dreamRepository,
+        audioRepository = audioRepository,
+        transcriptRepository = transcriptRepository,
+        processingJobRepository = processingJobRepository,
+        asrAvailabilityProvider = sherpaModelManager,
+        asrEngine = asrEngine,
+        textPostProcessor = textPostProcessor,
+        applyLexiconCorrectionUseCase = applyLexiconCorrectionUseCase,
+    )
+    val getAsrAvailabilityUseCase = GetAsrAvailabilityUseCase(
+        asrAvailabilityProvider = sherpaModelManager,
+    )
+
+    val generateAiCandidatesUseCase = GenerateAiCandidatesUseCase(
+        transcriptRepository = transcriptRepository,
+        aiResultRepository = aiResultRepository,
+        dreamRepository = dreamRepository,
+        aiPostProcessor = aiPostProcessor,
+    )
+    val updateTranscriptUseCase = UpdateTranscriptUseCase(
+        transcriptRepository = transcriptRepository,
+    )
+    val updateDreamTitleUseCase = UpdateDreamTitleUseCase(
+        dreamRepository = dreamRepository,
+    )
+
+    val confirmReviewUseCase = ConfirmReviewUseCase(
+        dreamRepository = dreamRepository,
+    )
+
+    val playAudioUseCase = PlayAudioUseCase(
+        audioPlaybackController = audioPlaybackController,
+    )
+
+    val pauseAudioUseCase = PauseAudioUseCase(
+        audioPlaybackController = audioPlaybackController,
+    )
+}

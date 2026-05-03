@@ -1,0 +1,31 @@
+# Gradle
+.gradle/
+build/
+**/build/
+**/bin/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.iws
+*.ipr
+local.properties
+
+# Android generated outputs
+captures/
+.cxx/
+.externalNativeBuild/
+*.apk
+*.ap_
+*.aab
+*.dex
+
+# Kotlin / Java generated files
+*.class
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Local Codex / editor planning state
+.cursor/

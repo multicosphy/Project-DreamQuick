@@ -1,0 +1,40 @@
+package com.dreamquick.core.database.repository
+
+import com.dreamquick.core.database.dao.AiResultDao
+import com.dreamquick.core.database.mapper.toEntity
+import com.dreamquick.core.database.mapper.toModel
+import com.dreamquick.core.domain.repository.AiResultRepository
+import com.dreamquick.core.model.ai.AiResultData
+
+class RoomAiResultRepository(
+    private val aiResultDao: AiResultDao,
+) : AiResultRepository {
+    override suspend fun saveAiResult(
+        dreamEntryId: String,
+        aiResultData: AiResultData,
+    ) {
+        check(aiResultData.dreamEntryId == dreamEntryId) {
+            "AI result dreamEntryId does not match save target."
+        }
+        aiResultDao.insert(aiResultData.toEntity())
+    }
+
+    override suspend fun getLatest(dreamEntryId: String): AiResultData? {
+        return aiResultDao.getLatest(dreamEntryId)?.toModel()
+    }
+
+    override suspend fun getVersion(
+        dreamEntryId: String,
+        version: Int,
+    ): AiResultData? {
+        return aiResultDao.getVersion(dreamEntryId, version)?.toModel()
+    }
+
+    override suspend fun listVersions(dreamEntryId: String): List<AiResultData> {
+        return aiResultDao.listVersions(dreamEntryId).map { it.toModel() }
+    }
+
+    override suspend fun getNextVersion(dreamEntryId: String): Int {
+        return aiResultDao.getMaxVersion(dreamEntryId) + 1
+    }
+}
