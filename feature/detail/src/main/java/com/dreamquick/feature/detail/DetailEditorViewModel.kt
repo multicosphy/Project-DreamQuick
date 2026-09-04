@@ -5,11 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.dreamquick.core.common.dream.resolvePreferredTranscriptText
 import com.dreamquick.core.domain.playback.AudioPlaybackController
-import com.dreamquick.core.domain.repository.AudioRepository
-import com.dreamquick.core.domain.repository.DreamRepository
-import com.dreamquick.core.domain.repository.ProcessingJobRepository
-import com.dreamquick.core.domain.repository.TranscriptRepository
 import com.dreamquick.core.domain.usecase.GetAsrAvailabilityUseCase
+import com.dreamquick.core.domain.usecase.GetDreamDetailStateUseCase
 import com.dreamquick.core.domain.usecase.PauseAudioUseCase
 import com.dreamquick.core.domain.usecase.PlayAudioUseCase
 import com.dreamquick.core.domain.usecase.TranscribeDreamUseCase
@@ -23,7 +20,6 @@ import com.dreamquick.core.model.playback.PlaybackState
 import com.dreamquick.core.model.playback.PlaybackStatus
 import com.dreamquick.core.model.processing.ProcessingJobData
 import com.dreamquick.core.model.processing.ProcessingJobStatus
-import com.dreamquick.core.model.processing.ProcessingJobType
 import com.dreamquick.core.model.transcript.TranscriptData
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,7 +46,7 @@ data class DetailEditorUiState(
     val audioFileMessage: String? = null,
     val playback: DetailEditorPlaybackUiState = DetailEditorPlaybackUiState(),
     val asrAvailabilityStatus: AsrAvailabilityStatus = AsrAvailabilityStatus.Unknown,
-    val asrAvailabilityMessage: String = "正在检查本地转写引擎状态。",
+    val asrAvailabilityMessage: String = "正在检查本地转写状态。",
     val latestTranscript: TranscriptData? = null,
     val latestProcessingJob: ProcessingJobData? = null,
     val statusLabel: String = "尚未转写",
@@ -85,10 +81,7 @@ data class DetailEditorUiState(
 
 class DetailEditorViewModel(
     private val dreamEntryId: String?,
-    private val dreamRepository: DreamRepository,
-    private val audioRepository: AudioRepository,
-    private val transcriptRepository: TranscriptRepository,
-    private val processingJobRepository: ProcessingJobRepository,
+    private val getDreamDetailStateUseCase: GetDreamDetailStateUseCase,
     private val audioPlaybackController: AudioPlaybackController,
     private val playAudioUseCase: PlayAudioUseCase,
     private val pauseAudioUseCase: PauseAudioUseCase,
@@ -140,7 +133,7 @@ class DetailEditorViewModel(
             normalizeTranscriptInput(currentState.savedTranscript)
 
         if (transcriptChanged && normalizeTranscriptInput(currentState.editableTranscript).isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Transcript 不能为空。") }
+            _uiState.update { it.copy(errorMessage = "转写文字不能为空。") }
             return
         }
 
@@ -221,7 +214,7 @@ class DetailEditorViewModel(
             _uiState.update {
                 it.copy(
                     errorMessage = buildAvailabilityMessage(it.asrAvailabilityStatus),
-                    statusLabel = "转写引擎不可用",
+                    statusLabel = "本地转写暂不可用",
                 )
             }
             return
@@ -267,20 +260,18 @@ class DetailEditorViewModel(
                 errorMessage = null,
                 saveMessage = saveMessage,
                 audioFileMessage = null,
-                asrAvailabilityMessage = "正在检查本地转写引擎状态。",
+                asrAvailabilityMessage = "正在检查本地转写状态。",
             )
         }
 
-        val dreamEntry = dreamRepository.getById(targetId)
-        val audioAsset = audioRepository.getMainAudio(targetId)
-        val audioFileExists = audioAsset != null && audioRepository.verifyAudioExists(targetId)
+        val detailState = getDreamDetailStateUseCase(targetId)
+        val dreamEntry = detailState.dreamEntry
+        val audioAsset = detailState.mainAudioAsset
+        val audioFileExists = detailState.audioFileExists
         prepareAudioIfNeeded(audioAsset, audioFileExists)
         val availabilityStatus = getAsrAvailabilityUseCase()
-        val latestTranscript = transcriptRepository.getLatest(targetId)
-        val latestJob = processingJobRepository.getLatestJob(
-            dreamEntryId = targetId,
-            jobType = ProcessingJobType.TRANSCRIBE,
-        )
+        val latestTranscript = detailState.latestTranscript
+        val latestJob = detailState.latestProcessingJob
 
         val editableTitle = dreamEntry?.titleFinal?.takeIf { it.isNotBlank() }
             ?: dreamEntry?.titleAi.orEmpty()
@@ -337,7 +328,7 @@ class DetailEditorViewModel(
         if (dreamEntry == null) return "梦记录不存在"
         if (latestTranscript != null) return "转写已完成"
         if (audioAsset != null && !audioFileExists) return "音频文件缺失"
-        if (availabilityStatus != AsrAvailabilityStatus.Ready) return "转写引擎不可用"
+        if (availabilityStatus != AsrAvailabilityStatus.Ready) return "本地转写暂不可用"
 
         return when {
             latestJob?.status == ProcessingJobStatus.RUNNING -> "转写中"
@@ -408,13 +399,13 @@ class DetailEditorViewModel(
 
     private fun buildAvailabilityMessage(status: AsrAvailabilityStatus): String {
         return when (status) {
-            AsrAvailabilityStatus.Ready -> "Sherpa 模型已就绪，可以开始本地转写。"
-            AsrAvailabilityStatus.ModelMissing -> "Sherpa 模型未就绪，当前无法开始本地转写。"
-            AsrAvailabilityStatus.ModelCorrupted -> "Sherpa 模型文件不完整，请重新安装模型资源。"
-            AsrAvailabilityStatus.EngineInitFailed -> "Sherpa 引擎初始化失败，当前设备暂时无法转写。"
-            AsrAvailabilityStatus.UnsupportedAbi -> "当前设备 ABI 不受 Sherpa 模型支持。"
-            AsrAvailabilityStatus.InsufficientStorage -> "设备存储空间不足，无法完成模型安装。"
-            AsrAvailabilityStatus.Unknown -> "暂时无法确认本地转写引擎状态。"
+            AsrAvailabilityStatus.Ready -> "本地转写已准备好，可以开始转写。"
+            AsrAvailabilityStatus.ModelMissing -> "本地转写资源未就绪，当前无法开始转写。"
+            AsrAvailabilityStatus.ModelCorrupted -> "本地转写资源不完整，请重新安装后再试。"
+            AsrAvailabilityStatus.EngineInitFailed -> "本地转写初始化失败，当前设备暂时无法转写。"
+            AsrAvailabilityStatus.UnsupportedAbi -> "当前设备暂不支持本地转写。"
+            AsrAvailabilityStatus.InsufficientStorage -> "设备存储空间不足，无法准备本地转写。"
+            AsrAvailabilityStatus.Unknown -> "暂时无法确认本地转写状态。"
         }
     }
 
@@ -451,10 +442,7 @@ class DetailEditorViewModel(
     companion object {
         fun factory(
             dreamEntryId: String?,
-            dreamRepository: DreamRepository,
-            audioRepository: AudioRepository,
-            transcriptRepository: TranscriptRepository,
-            processingJobRepository: ProcessingJobRepository,
+            getDreamDetailStateUseCase: GetDreamDetailStateUseCase,
             audioPlaybackController: AudioPlaybackController,
             playAudioUseCase: PlayAudioUseCase,
             pauseAudioUseCase: PauseAudioUseCase,
@@ -466,10 +454,7 @@ class DetailEditorViewModel(
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return DetailEditorViewModel(
                     dreamEntryId = dreamEntryId,
-                    dreamRepository = dreamRepository,
-                    audioRepository = audioRepository,
-                    transcriptRepository = transcriptRepository,
-                    processingJobRepository = processingJobRepository,
+                    getDreamDetailStateUseCase = getDreamDetailStateUseCase,
                     audioPlaybackController = audioPlaybackController,
                     playAudioUseCase = playAudioUseCase,
                     pauseAudioUseCase = pauseAudioUseCase,

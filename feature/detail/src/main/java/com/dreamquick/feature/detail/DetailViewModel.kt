@@ -4,11 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.dreamquick.core.domain.playback.AudioPlaybackController
-import com.dreamquick.core.domain.repository.AudioRepository
-import com.dreamquick.core.domain.repository.DreamRepository
-import com.dreamquick.core.domain.repository.ProcessingJobRepository
-import com.dreamquick.core.domain.repository.TranscriptRepository
 import com.dreamquick.core.domain.usecase.GetAsrAvailabilityUseCase
+import com.dreamquick.core.domain.usecase.GetDreamDetailStateUseCase
 import com.dreamquick.core.domain.usecase.PauseAudioUseCase
 import com.dreamquick.core.domain.usecase.PlayAudioUseCase
 import com.dreamquick.core.domain.usecase.TranscribeDreamUseCase
@@ -20,7 +17,6 @@ import com.dreamquick.core.model.playback.PlaybackState
 import com.dreamquick.core.model.playback.PlaybackStatus
 import com.dreamquick.core.model.processing.ProcessingJobData
 import com.dreamquick.core.model.processing.ProcessingJobStatus
-import com.dreamquick.core.model.processing.ProcessingJobType
 import com.dreamquick.core.model.transcript.TranscriptData
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,7 +43,7 @@ data class DetailUiState(
     val audioFileMessage: String? = null,
     val playback: DetailPlaybackUiState = DetailPlaybackUiState(),
     val asrAvailabilityStatus: AsrAvailabilityStatus = AsrAvailabilityStatus.Unknown,
-    val asrAvailabilityMessage: String = "正在检查本地转写引擎状态",
+    val asrAvailabilityMessage: String = "正在检查本地转写状态",
     val latestTranscript: TranscriptData? = null,
     val latestProcessingJob: ProcessingJobData? = null,
     val statusLabel: String = "尚未转写",
@@ -58,10 +54,7 @@ data class DetailUiState(
 
 class DetailViewModel(
     private val dreamEntryId: String?,
-    private val dreamRepository: DreamRepository,
-    private val audioRepository: AudioRepository,
-    private val transcriptRepository: TranscriptRepository,
-    private val processingJobRepository: ProcessingJobRepository,
+    private val getDreamDetailStateUseCase: GetDreamDetailStateUseCase,
     private val audioPlaybackController: AudioPlaybackController,
     private val playAudioUseCase: PlayAudioUseCase,
     private val pauseAudioUseCase: PauseAudioUseCase,
@@ -101,19 +94,17 @@ class DetailViewModel(
                     isLoading = true,
                     errorMessage = null,
                     audioFileMessage = null,
-                    asrAvailabilityMessage = "正在检查本地转写引擎状态",
+                    asrAvailabilityMessage = "正在检查本地转写状态",
                 )
             }
-            val dreamEntry = dreamRepository.getById(targetId)
-            val audioAsset = audioRepository.getMainAudio(targetId)
-            val audioFileExists = audioAsset != null && audioRepository.verifyAudioExists(targetId)
+            val detailState = getDreamDetailStateUseCase(targetId)
+            val dreamEntry = detailState.dreamEntry
+            val audioAsset = detailState.mainAudioAsset
+            val audioFileExists = detailState.audioFileExists
             prepareAudioIfNeeded(audioAsset, audioFileExists)
             val availabilityStatus = getAsrAvailabilityUseCase()
-            val latestTranscript = transcriptRepository.getLatest(targetId)
-            val latestJob = processingJobRepository.getLatestJob(
-                dreamEntryId = targetId,
-                jobType = ProcessingJobType.TRANSCRIBE,
-            )
+            val latestTranscript = detailState.latestTranscript
+            val latestJob = detailState.latestProcessingJob
             _uiState.value = DetailUiState(
                 isLoading = false,
                 dreamEntry = dreamEntry,
@@ -190,7 +181,7 @@ class DetailViewModel(
             _uiState.update {
                 it.copy(
                     errorMessage = buildAvailabilityMessage(it.asrAvailabilityStatus),
-                    statusLabel = "引擎不可用",
+                    statusLabel = "本地转写暂不可用",
                 )
             }
             return
@@ -230,7 +221,7 @@ class DetailViewModel(
         if (dreamEntry == null) return "梦记录不存在"
         if (latestTranscript != null) return "转写成功"
         if (audioAsset != null && !audioFileExists) return "音频文件缺失"
-        if (availabilityStatus != AsrAvailabilityStatus.Ready) return "引擎不可用"
+        if (availabilityStatus != AsrAvailabilityStatus.Ready) return "本地转写暂不可用"
 
         return when {
             latestJob?.status == ProcessingJobStatus.RUNNING -> "转写中"
@@ -302,13 +293,13 @@ class DetailViewModel(
 
     private fun buildAvailabilityMessage(status: AsrAvailabilityStatus): String {
         return when (status) {
-            AsrAvailabilityStatus.Ready -> "Sherpa 模型已就绪，可手动开始中文本地转写。"
-            AsrAvailabilityStatus.ModelMissing -> "Sherpa 模型未就绪，当前无法开始本地转写。"
-            AsrAvailabilityStatus.ModelCorrupted -> "Sherpa 模型文件不完整，请重新安装模型资源。"
-            AsrAvailabilityStatus.EngineInitFailed -> "Sherpa 引擎初始化失败，当前设备暂时无法转写。"
-            AsrAvailabilityStatus.UnsupportedAbi -> "当前设备 ABI 不受 Sherpa 模型支持。"
-            AsrAvailabilityStatus.InsufficientStorage -> "设备存储空间不足，无法完成模型安装。"
-            AsrAvailabilityStatus.Unknown -> "暂时无法确认本地转写引擎状态。"
+            AsrAvailabilityStatus.Ready -> "本地转写已准备好，可以开始转写。"
+            AsrAvailabilityStatus.ModelMissing -> "本地转写资源未就绪，当前无法开始转写。"
+            AsrAvailabilityStatus.ModelCorrupted -> "本地转写资源不完整，请重新安装后再试。"
+            AsrAvailabilityStatus.EngineInitFailed -> "本地转写初始化失败，当前设备暂时无法转写。"
+            AsrAvailabilityStatus.UnsupportedAbi -> "当前设备暂不支持本地转写。"
+            AsrAvailabilityStatus.InsufficientStorage -> "设备存储空间不足，无法准备本地转写。"
+            AsrAvailabilityStatus.Unknown -> "暂时无法确认本地转写状态。"
         }
     }
 
@@ -345,10 +336,7 @@ class DetailViewModel(
     companion object {
         fun factory(
             dreamEntryId: String?,
-            dreamRepository: DreamRepository,
-            audioRepository: AudioRepository,
-            transcriptRepository: TranscriptRepository,
-            processingJobRepository: ProcessingJobRepository,
+            getDreamDetailStateUseCase: GetDreamDetailStateUseCase,
             audioPlaybackController: AudioPlaybackController,
             playAudioUseCase: PlayAudioUseCase,
             pauseAudioUseCase: PauseAudioUseCase,
@@ -358,10 +346,7 @@ class DetailViewModel(
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return DetailViewModel(
                     dreamEntryId = dreamEntryId,
-                    dreamRepository = dreamRepository,
-                    audioRepository = audioRepository,
-                    transcriptRepository = transcriptRepository,
-                    processingJobRepository = processingJobRepository,
+                    getDreamDetailStateUseCase = getDreamDetailStateUseCase,
                     audioPlaybackController = audioPlaybackController,
                     playAudioUseCase = playAudioUseCase,
                     pauseAudioUseCase = pauseAudioUseCase,

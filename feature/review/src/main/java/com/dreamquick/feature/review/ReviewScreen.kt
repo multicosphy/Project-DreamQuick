@@ -30,7 +30,7 @@ fun ReviewScreen(
         viewModel.load()
     }
 
-    AppScaffold(title = "Review") { paddingValues ->
+    AppScaffold(title = "候选确认") { paddingValues ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -42,7 +42,7 @@ fun ReviewScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(text = uiState.generationStatusLabel)
                     uiState.latestTranscript?.let {
-                        Text(text = "Transcript：${it.transcriptText}")
+                        Text(text = "转写文字：${it.transcriptText}")
                     }
                     uiState.errorMessage?.let { message ->
                         Text(text = message)
@@ -56,18 +56,18 @@ fun ReviewScreen(
                     OutlinedTextField(
                         value = uiState.editableTitle,
                         onValueChange = viewModel::updateTitle,
-                        label = { Text("标题候选") },
+                        label = { Text("建议标题") },
                     )
                     OutlinedTextField(
                         value = uiState.editableSummary,
                         onValueChange = viewModel::updateSummary,
-                        label = { Text("摘要候选") },
+                        label = { Text("建议摘要") },
                     )
                 }
             }
 
             if (uiState.emotionCandidates.isNotEmpty()) {
-                item { Text(text = "情绪标签候选") }
+                item { Text(text = "情绪标签") }
                 items(uiState.emotionCandidates, key = { "emotion-${it.value}" }) { candidate ->
                     CandidateRow(
                         candidate = candidate,
@@ -79,7 +79,7 @@ fun ReviewScreen(
             }
 
             if (uiState.characterCandidates.isNotEmpty()) {
-                item { Text(text = "人物标签候选") }
+                item { Text(text = "人物标签") }
                 items(uiState.characterCandidates, key = { "character-${it.value}" }) { candidate ->
                     CandidateRow(
                         candidate = candidate,
@@ -91,7 +91,7 @@ fun ReviewScreen(
             }
 
             if (uiState.sceneCandidates.isNotEmpty()) {
-                item { Text(text = "场景标签候选") }
+                item { Text(text = "场景标签") }
                 items(uiState.sceneCandidates, key = { "scene-${it.value}" }) { candidate ->
                     CandidateRow(
                         candidate = candidate,

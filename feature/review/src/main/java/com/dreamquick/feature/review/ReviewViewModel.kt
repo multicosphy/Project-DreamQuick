@@ -52,7 +52,7 @@ class ReviewViewModel(
         if (targetId.isNullOrBlank()) {
             _uiState.value = ReviewUiState(
                 isLoading = false,
-                generationStatusLabel = "请选择一条梦记录进入 review",
+                generationStatusLabel = "请选择一条梦记录进入候选确认",
             )
             return
         }
@@ -178,7 +178,7 @@ class ReviewViewModel(
         latestTranscript: TranscriptData?,
         latestAiResult: AiResultData?,
     ): String {
-        if (latestTranscript == null) return "缺少 transcript，无法生成候选"
+        if (latestTranscript == null) return "缺少转写文字，无法生成候选"
         if (latestAiResult == null) return "尚未生成候选"
         return when (latestAiResult.status) {
             AiResultStatus.SUCCESS -> "候选生成成功"

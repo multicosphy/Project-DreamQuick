@@ -32,7 +32,7 @@ fun ReviewResolvedScreen(
     }
 
     AppScaffold(
-        title = "Review",
+        title = "候选确认",
         onBack = onBack,
     ) { paddingValues ->
         LazyColumn(
@@ -47,7 +47,7 @@ fun ReviewResolvedScreen(
                     Text(text = uiState.generationStatusLabel)
                     uiState.latestTranscript?.let {
                         Text(
-                            text = "Transcript：${
+                            text = "转写文字：${
                                 resolvePreferredTranscriptText(
                                     editedText = it.transcriptTextEdited,
                                     normalizedText = it.transcriptTextNormalized,
@@ -68,18 +68,18 @@ fun ReviewResolvedScreen(
                     OutlinedTextField(
                         value = uiState.editableTitle,
                         onValueChange = viewModel::updateTitle,
-                        label = { Text("标题候选") },
+                        label = { Text("建议标题") },
                     )
                     OutlinedTextField(
                         value = uiState.editableSummary,
                         onValueChange = viewModel::updateSummary,
-                        label = { Text("摘要候选") },
+                        label = { Text("建议摘要") },
                     )
                 }
             }
 
             if (uiState.emotionCandidates.isNotEmpty()) {
-                item { Text(text = "情绪标签候选") }
+                item { Text(text = "情绪标签") }
                 items(uiState.emotionCandidates, key = { "emotion-${it.value}" }) { candidate ->
                     ReviewCandidateRow(
                         candidate = candidate,
@@ -91,7 +91,7 @@ fun ReviewResolvedScreen(
             }
 
             if (uiState.characterCandidates.isNotEmpty()) {
-                item { Text(text = "人物标签候选") }
+                item { Text(text = "人物标签") }
                 items(uiState.characterCandidates, key = { "character-${it.value}" }) { candidate ->
                     ReviewCandidateRow(
                         candidate = candidate,
@@ -103,7 +103,7 @@ fun ReviewResolvedScreen(
             }
 
             if (uiState.sceneCandidates.isNotEmpty()) {
-                item { Text(text = "场景标签候选") }
+                item { Text(text = "场景标签") }
                 items(uiState.sceneCandidates, key = { "scene-${it.value}" }) { candidate ->
                     ReviewCandidateRow(
                         candidate = candidate,

@@ -83,7 +83,7 @@
 - 转写中
 - 转写成功
 - 转写失败，可重试
-- 引擎不可用
+- 本地转写暂不可用
 - 音频文件缺失
 
 ### 2.5 Sherpa-ONNX 主线
@@ -148,11 +148,34 @@
 - 候选生成失败，可重试
 
 已实现的 review 内容：
-- 标题候选
-- 摘要候选
-- 情绪标签候选
-- 人物标签候选
-- 场景标签候选
+- 建议标题
+- 建议摘要
+- 情绪标签
+- 人物标签
+- 场景标签
+
+### 2.8 transcript / AI 写入事务收口
+已完成：
+- `TranscriptionWorkflowRepository`
+- `AiCandidateWorkflowRepository`
+- `RoomTranscriptionWorkflowRepository`
+- `RoomAiCandidateWorkflowRepository`
+
+当前收口范围：
+- 转写开始时，`processing_job` 创建/置为 running 与 `dream_entry.processing_status = transcribing` 在同一 Room transaction 内完成
+- 转写成功时，`dream_transcript` 写入、`dream_entry.transcript_version`、`dream_entry.processing_status = completed`、`processing_job = success` 在同一 Room transaction 内完成
+- 转写失败时，`dream_entry.processing_status = failed` 与 `processing_job = failed` 在同一 Room transaction 内完成
+- AI 候选生成成功后，`dream_ai_result` 写入、`dream_entry.title_ai / summary_ai / ai_result_version`、`review_status = unreviewed` 在同一 Room transaction 内完成
+
+### 2.9 detail 聚合读取层
+已完成：
+- `DreamDetailState`
+- `GetDreamDetailStateUseCase`
+
+当前收口范围：
+- `feature-detail` 不再直接依赖 `DreamRepository` / `AudioRepository` / `TranscriptRepository` / `ProcessingJobRepository`
+- `DetailEditorViewModel` 和保留的 `DetailViewModel` 都通过 `GetDreamDetailStateUseCase` 读取详情页所需的主记录、主音频、音频文件存在性、latest transcript、latest processing job
+- 详情页仍单独读取 `GetAsrAvailabilityUseCase`，因为引擎可用性属于运行时能力状态，不是 dream detail 数据快照的一部分
 
 ---
 
@@ -209,40 +232,27 @@
 
 ## 5. 当前已知架构债
 
-### 5.1 transcript 一致性未收口
-当前仍存在中风险架构债：
-- `dream_transcript` 保存
-- `dream_entry.processing_status` 更新
-- `dream_entry.transcript_version` 更新
-- `processing_job` 状态更新
+### 5.1 transcript 一致性已完成最小事务收口
+当前已不再由 `TranscribeDreamUseCase` 串行协调多个 repository 写入，而是通过 `TranscriptionWorkflowRepository` 进入数据层事务。
 
-这些步骤目前是 use case 串行协调，不是同一事务内原子完成。
+仍需注意：
+- 这只是写入一致性收口，不等于 Sherpa 多机型真机验证完成
+- 自动后台转写、取消、重试队列还没有正式设计
 
-结论：
-- 手动触发阶段可接受
-- 进入“自动转写”前必须收口
+### 5.2 AI 候选一致性已完成最小事务收口
+当前候选生成后的 `dream_ai_result` 保存、AI 快照回写和 `review_status` 回写已通过 `AiCandidateWorkflowRepository` 进入同一数据层事务。
 
-### 5.2 AI 候选一致性未收口
-当前仍存在中风险架构债：
-- `dream_ai_result` 保存
-- `dream_entry.title_ai / summary_ai / ai_result_version` 回写
-- `title_final / summary_final / review_status` 确认写回
+仍需注意：
+- `title_final / summary_final / confirmed_tags / review_status` 用户确认写回本身已经是单条 DAO update
+- 更复杂的 review 流、部分确认、多轮候选选择尚未设计
 
-当前也不是事务收口。
-
-结论：
-- 当前阶段可接受
-- 进入更复杂 review 流前应收口
-
-### 5.3 detail 页偏厚
-当前 `feature-detail` 已经依赖多路 repository / use case。
+### 5.3 detail 页偏厚已完成第一步收薄
+当前 `feature-detail` 已不再横向依赖多路 repository 读取详情页数据，读取入口已经收敛为 `GetDreamDetailStateUseCase`。
 
 结论：
 - 当前不阻塞
-- 下一阶段不要继续加厚
-- 后续应补：
-  - `GetDreamDetailStateUseCase`
-  - 或 `ObserveDreamDetailStateUseCase`
+- 下一阶段不要重新加回多路 repository
+- 后续如进入实时刷新或后台转写观察，再考虑 `ObserveDreamDetailStateUseCase`
 
 ### 5.4 transcript 性能与后处理仍是最小实现
 当前仍属于“先观测、先可读”的阶段：
@@ -252,10 +262,10 @@
 - 长音频当前靠时长上限与 timeout 保护，不是最终性能方案
 
 ### 5.5 页面可用性改造仍是最小实现
-当前已经脱离“工程占位页”，但仍未进入正式产品化 UI 阶段：
+当前已经脱离“工程占位页”，detail / review 可见文案已完成首轮去工程态收敛，但仍未进入正式产品化 UI 阶段：
 - history 删除没有恢复能力
-- detail 页仍保留部分工程态信息
-- 还没有更完整的空态/错误态设计体系
+- detail / review 的空态、错误态、长文本状态还没有统一设计体系
+- 候选确认流程仍是最小闭环，尚未做多轮候选选择与更细的部分确认交互
 
 ---
 
@@ -303,9 +313,9 @@
 已具备：
 - 主记录展示
 - 音频回放
-- transcript 状态展示
+- 转写状态展示
 - transcript 手动触发入口
-- 引擎可用性展示
+- 本地转写可用性展示
 - 长文本展示
 - 页面整体滚动
 - 进入 review 页入口
@@ -335,5 +345,9 @@
 如果没有新的更高优先级任务，建议默认优先做下面 3 件事：
 
 1. 继续做 Sherpa transcript 真机验证与小步收口
-2. 在 transcript / AI 层进入下一阶段前，逐步处理事务一致性和 detail 聚合读取层
-3. 在不破坏主链路的前提下，逐步减少页面工程态信息与交互摩擦
+2. 在不破坏主链路的前提下，逐步减少页面工程态信息与交互摩擦
+3. 按真机条件验证 Sherpa 速度、识别质量与失败分型
+
+## 9. P1 后续问题
+- 用户反馈 Codex 压缩上下文时反复出现 `stream url connection` 问题。该问题先作为 P1 记录，只有在当前 DreamQuick 主线任务完成验收后再开展；目前不要把它混同为 DreamQuick App 运行时问题，除非后续能复现出 app 内部的 stream URL 失败链路。
+- 初步排查记录已落到 `工程prd/P1_codex_stream_url_connection_diagnostics.md`。当前证据指向 Codex Desktop 的 `/backend-api/codex/responses/compact` 远程压缩请求在本机 Clash Verge / mihomo 代理链路上约 60 秒后断开，不是 DreamQuick App 内部缺陷。

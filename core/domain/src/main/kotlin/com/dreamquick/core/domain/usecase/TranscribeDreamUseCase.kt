@@ -4,15 +4,12 @@ import com.dreamquick.core.domain.asr.AsrAvailabilityProvider
 import com.dreamquick.core.domain.asr.AsrEngine
 import com.dreamquick.core.domain.repository.AudioRepository
 import com.dreamquick.core.domain.repository.DreamRepository
-import com.dreamquick.core.domain.repository.ProcessingJobRepository
-import com.dreamquick.core.domain.repository.TranscriptRepository
+import com.dreamquick.core.domain.repository.TranscriptionWorkflowRepository
 import com.dreamquick.core.domain.transcript.TextPostProcessor
 import com.dreamquick.core.model.lexicon.CorrectedTextResult
 import com.dreamquick.core.model.asr.AsrFailureReason
 import com.dreamquick.core.model.asr.AsrAvailabilityStatus
 import com.dreamquick.core.model.transcript.TranscriptPerformanceMetrics
-import com.dreamquick.core.model.dream.ProcessingStatus
-import com.dreamquick.core.model.processing.ProcessingJobType
 import com.dreamquick.core.model.transcript.TranscriptData
 import com.dreamquick.core.model.transcript.TranscriptStatus
 import java.util.UUID
@@ -21,8 +18,7 @@ import kotlin.system.measureTimeMillis
 class TranscribeDreamUseCase(
     private val dreamRepository: DreamRepository,
     private val audioRepository: AudioRepository,
-    private val transcriptRepository: TranscriptRepository,
-    private val processingJobRepository: ProcessingJobRepository,
+    private val transcriptionWorkflowRepository: TranscriptionWorkflowRepository,
     private val asrAvailabilityProvider: AsrAvailabilityProvider,
     private val asrEngine: AsrEngine,
     private val textPostProcessor: TextPostProcessor,
@@ -45,15 +41,7 @@ class TranscribeDreamUseCase(
             return
         }
 
-        val job = processingJobRepository.enqueue(
-            dreamEntryId = dreamEntry.id,
-            jobType = ProcessingJobType.TRANSCRIBE,
-        )
-        processingJobRepository.markRunning(job.id)
-        dreamRepository.updateProcessingState(
-            dreamEntryId = dreamEntry.id,
-            processingStatus = ProcessingStatus.TRANSCRIBING,
-        )
+        val job = transcriptionWorkflowRepository.startTranscription(dreamEntry.id)
 
         try {
             val rawResult = asrEngine.transcribe(
@@ -91,11 +79,10 @@ class TranscribeDreamUseCase(
             )
             println("TranscriptPerformanceMetrics: ${result.performanceMetrics}")
 
-            val version = transcriptRepository.getNextVersion(dreamEntry.id)
             val transcript = TranscriptData(
                 id = UUID.randomUUID().toString(),
                 dreamEntryId = dreamEntry.id,
-                version = version,
+                version = 0,
                 transcriptText = result.text,
                 transcriptTextNormalized = result.normalizedText,
                 transcriptTextEdited = null,
@@ -107,19 +94,10 @@ class TranscribeDreamUseCase(
                 errorCode = result.errorCode,
                 createdAt = System.currentTimeMillis(),
             )
-            transcriptRepository.saveTranscript(
-                dreamEntryId = dreamEntry.id,
+            transcriptionWorkflowRepository.markTranscriptionSucceeded(
+                jobId = job.id,
                 transcriptData = transcript,
             )
-            dreamRepository.setTranscriptVersion(
-                dreamEntryId = dreamEntry.id,
-                version = version,
-            )
-            dreamRepository.updateProcessingState(
-                dreamEntryId = dreamEntry.id,
-                processingStatus = ProcessingStatus.COMPLETED,
-            )
-            processingJobRepository.markSuccess(job.id)
         } catch (throwable: Throwable) {
             markFailed(
                 dreamEntryId = dreamEntry.id,
@@ -138,13 +116,10 @@ class TranscribeDreamUseCase(
         fallbackErrorCode: String?,
         fallbackMessage: String? = null,
     ) {
-        dreamRepository.updateProcessingState(
-            dreamEntryId = dreamEntryId,
-            processingStatus = ProcessingStatus.FAILED,
-        )
         val errorCode = failureReason?.name ?: fallbackErrorCode
         val errorMessage = fallbackMessage ?: failureMessage(failureReason)
-        processingJobRepository.markFailed(
+        transcriptionWorkflowRepository.markTranscriptionFailed(
+            dreamEntryId = dreamEntryId,
             jobId = jobId,
             errorCode = errorCode,
             errorMessage = errorMessage,

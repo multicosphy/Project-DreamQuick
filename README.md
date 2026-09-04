@@ -43,6 +43,7 @@ Prerequisites:
 - Android Studio 或可用的 Android SDK
 - JDK 17
 - Git LFS，用于拉取 `.onnx` 模型文件
+- Windows PowerShell 示例命令默认使用 `gradlew.bat`
 
 Clone and build:
 
@@ -50,14 +51,49 @@ Clone and build:
 git lfs install
 git clone https://github.com/multicosphy/Project-DreamQuick.git
 cd Project-DreamQuick
-.\gradlew :app:assembleDebug
+.\gradlew.bat :app:assembleDebug
 ```
 
-Run focused checks:
+## Verification Commands
+
+Build:
 
 ```powershell
-.\gradlew :core:common:test :feature:home:testDebugUnitTest :feature:history:testDebugUnitTest
+.\gradlew.bat :app:assembleDebug
 ```
+
+Focused compile checks:
+
+```powershell
+.\gradlew.bat :feature:home:compileDebugKotlin :feature:record:compileDebugKotlin :feature:history:compileDebugKotlin :feature:detail:compileDebugKotlin
+```
+
+Unit tests:
+
+```powershell
+.\gradlew.bat test
+```
+
+Focused unit tests used by recent implementation work:
+
+```powershell
+.\gradlew.bat :core:common:test :core:domain:test :feature:home:testDebugUnitTest :feature:history:testDebugUnitTest
+```
+
+Android lint:
+
+```powershell
+.\gradlew.bat lint
+```
+
+There is no separate formatter or typecheck plugin currently configured. Formatting follows `.editorconfig`; Kotlin/Android compile tasks are the practical typecheck.
+
+## Agent Handoff
+
+- Repo-level agent guidance lives in `AGENTS.md`.
+- New Codex sessions should read `工程prd/NEXT_CHAT_BOOTSTRAP.md` and `工程prd/IMPLEMENTATION_STATUS.md` before planning implementation work.
+- Architecture-sensitive changes should also read `工程prd/Doc 01-android_项目模块依赖图与模块职责清单_v_0.md` and the task-specific contract under `工程prd/`.
+- Keep feature modules behind `core/domain` use cases and repository contracts. Do not let feature screens or ViewModels access DAO, filesystem, recorder, player, ASR, or AI implementation classes directly.
 
 ## Version Control Notes
 

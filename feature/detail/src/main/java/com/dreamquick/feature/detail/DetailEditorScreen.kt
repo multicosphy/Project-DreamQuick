@@ -61,7 +61,7 @@ fun DetailEditorScreen(
                     Text(uiState.statusLabel, style = MaterialTheme.typography.bodyLarge)
                     uiState.dreamEntry?.let { entry ->
                         Text(
-                            text = "当前显示标题：${resolveDreamTitle(entry.titleFinal, entry.titleAi, entry.recordedAt)}",
+                            text = "标题：${resolveDreamTitle(entry.titleFinal, entry.titleAi, entry.recordedAt)}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -71,7 +71,7 @@ fun DetailEditorScreen(
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             label = { Text("梦记录标题") },
-                            supportingText = { Text("留空后会回退到 AI 标题或默认时间标题。") },
+                            supportingText = { Text("留空时会使用自动标题或录音时间。") },
                         )
                         Text("录音时间：${formatRecordedAt(entry.recordedAt)}")
                     }
@@ -157,13 +157,13 @@ fun DetailEditorScreen(
                             onValueChange = viewModel::updateTranscriptInput,
                             modifier = Modifier.fillMaxWidth(),
                             minLines = 6,
-                            label = { Text("Transcript 文本") },
+                            label = { Text("梦境文字") },
                             supportingText = {
-                                Text("这里保存的是用户最终修正版，不会覆盖原始 transcript。")
+                                Text("这里保存你确认后的文字，原始识别结果会保留作参考。")
                             },
                         )
                         Text(
-                            "原始 transcript",
+                            "原始识别结果",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -218,7 +218,7 @@ fun DetailEditorScreen(
                     Text("后续入口", style = MaterialTheme.typography.titleMedium)
                     Text(
                         text = if (uiState.hasUnsavedChanges) {
-                            "请先保存当前标题和 transcript，再进入候选确认。"
+                            "请先保存当前标题和文字，再进入候选确认。"
                         } else {
                             "保存完成后，再进入候选确认。"
                         },

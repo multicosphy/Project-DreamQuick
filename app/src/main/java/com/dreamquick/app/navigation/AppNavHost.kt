@@ -62,10 +62,7 @@ fun AppNavHost() {
             },
         )
         detailScreen(
-            dreamRepository = container.dreamRepository,
-            audioRepository = container.audioRepository,
-            transcriptRepository = container.transcriptRepository,
-            processingJobRepository = container.processingJobRepository,
+            getDreamDetailStateUseCase = container.getDreamDetailStateUseCase,
             audioPlaybackController = container.audioPlaybackController,
             playAudioUseCase = container.playAudioUseCase,
             pauseAudioUseCase = container.pauseAudioUseCase,

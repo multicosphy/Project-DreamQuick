@@ -16,23 +16,27 @@ import com.dreamquick.core.audio.SherpaOnnxEngineConfig
 import com.dreamquick.core.database.db.DreamDatabase
 import com.dreamquick.core.database.db.DreamDatabaseMigrations
 import com.dreamquick.core.database.repository.RoomAiResultRepository
+import com.dreamquick.core.database.repository.RoomAiCandidateWorkflowRepository
 import com.dreamquick.core.database.repository.RoomAudioRepository
 import com.dreamquick.core.database.repository.RoomDreamRepository
 import com.dreamquick.core.database.repository.RoomLexiconRepository
 import com.dreamquick.core.database.repository.RoomProcessingJobRepository
 import com.dreamquick.core.database.repository.RoomTranscriptRepository
+import com.dreamquick.core.database.repository.RoomTranscriptionWorkflowRepository
 import com.dreamquick.core.domain.ai.AiPostProcessor
 import com.dreamquick.core.domain.asr.AsrEngine
 import com.dreamquick.core.datastore.settings.UserPreferencesDataSource
 import com.dreamquick.core.domain.playback.AudioPlaybackController
 import com.dreamquick.core.domain.recorder.AudioRecorder
 import com.dreamquick.core.domain.repository.AiResultRepository
+import com.dreamquick.core.domain.repository.AiCandidateWorkflowRepository
 import com.dreamquick.core.domain.repository.AudioRepository
 import com.dreamquick.core.domain.repository.DreamRepository
 import com.dreamquick.core.domain.repository.LexiconRepository
 import com.dreamquick.core.domain.repository.ProcessingJobRepository
 import com.dreamquick.core.domain.repository.SettingsRepository
 import com.dreamquick.core.domain.repository.TranscriptRepository
+import com.dreamquick.core.domain.repository.TranscriptionWorkflowRepository
 import com.dreamquick.core.domain.transcript.LexiconCorrector
 import com.dreamquick.core.domain.transcript.PunctuationRestorer
 import com.dreamquick.core.domain.transcript.TextPostProcessor
@@ -40,6 +44,7 @@ import com.dreamquick.core.domain.usecase.ApplyLexiconCorrectionUseCase
 import com.dreamquick.core.domain.usecase.ConfirmReviewUseCase
 import com.dreamquick.core.domain.usecase.GenerateAiCandidatesUseCase
 import com.dreamquick.core.domain.usecase.GetAsrAvailabilityUseCase
+import com.dreamquick.core.domain.usecase.GetDreamDetailStateUseCase
 import com.dreamquick.core.domain.usecase.PauseAudioUseCase
 import com.dreamquick.core.domain.usecase.PlayAudioUseCase
 import com.dreamquick.core.domain.usecase.StartRecordingUseCase
@@ -103,6 +108,19 @@ class AppContainer(context: Context) {
         aiResultDao = database.aiResultDao(),
     )
 
+    val transcriptionWorkflowRepository: TranscriptionWorkflowRepository = RoomTranscriptionWorkflowRepository(
+        database = database,
+        dreamEntryDao = database.dreamEntryDao(),
+        dreamTranscriptDao = database.dreamTranscriptDao(),
+        processingJobDao = database.processingJobDao(),
+    )
+
+    val aiCandidateWorkflowRepository: AiCandidateWorkflowRepository = RoomAiCandidateWorkflowRepository(
+        database = database,
+        aiResultDao = database.aiResultDao(),
+        dreamEntryDao = database.dreamEntryDao(),
+    )
+
     val audioRecorder: AudioRecorder = PlatformAudioRecorder(appContext)
     val audioPlaybackController: AudioPlaybackController = MediaPlayerAudioPlaybackController(appContext)
     val punctuationRestorer: PunctuationRestorer = RuleBasedPunctuationRestorer()
@@ -133,8 +151,7 @@ class AppContainer(context: Context) {
     val transcribeDreamUseCase = TranscribeDreamUseCase(
         dreamRepository = dreamRepository,
         audioRepository = audioRepository,
-        transcriptRepository = transcriptRepository,
-        processingJobRepository = processingJobRepository,
+        transcriptionWorkflowRepository = transcriptionWorkflowRepository,
         asrAvailabilityProvider = sherpaModelManager,
         asrEngine = asrEngine,
         textPostProcessor = textPostProcessor,
@@ -144,10 +161,16 @@ class AppContainer(context: Context) {
         asrAvailabilityProvider = sherpaModelManager,
     )
 
+    val getDreamDetailStateUseCase = GetDreamDetailStateUseCase(
+        dreamRepository = dreamRepository,
+        audioRepository = audioRepository,
+        transcriptRepository = transcriptRepository,
+        processingJobRepository = processingJobRepository,
+    )
+
     val generateAiCandidatesUseCase = GenerateAiCandidatesUseCase(
         transcriptRepository = transcriptRepository,
-        aiResultRepository = aiResultRepository,
-        dreamRepository = dreamRepository,
+        aiCandidateWorkflowRepository = aiCandidateWorkflowRepository,
         aiPostProcessor = aiPostProcessor,
     )
     val updateTranscriptUseCase = UpdateTranscriptUseCase(

@@ -7,11 +7,8 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.dreamquick.core.domain.playback.AudioPlaybackController
-import com.dreamquick.core.domain.repository.AudioRepository
-import com.dreamquick.core.domain.repository.DreamRepository
-import com.dreamquick.core.domain.repository.ProcessingJobRepository
-import com.dreamquick.core.domain.repository.TranscriptRepository
 import com.dreamquick.core.domain.usecase.GetAsrAvailabilityUseCase
+import com.dreamquick.core.domain.usecase.GetDreamDetailStateUseCase
 import com.dreamquick.core.domain.usecase.PauseAudioUseCase
 import com.dreamquick.core.domain.usecase.PlayAudioUseCase
 import com.dreamquick.core.domain.usecase.TranscribeDreamUseCase
@@ -24,10 +21,7 @@ private const val dreamEntryIdArg = "dreamEntryId"
 fun createDetailRoute(dreamEntryId: String): String = "$detailRoute?$dreamEntryIdArg=$dreamEntryId"
 
 fun NavGraphBuilder.detailScreen(
-    dreamRepository: DreamRepository,
-    audioRepository: AudioRepository,
-    transcriptRepository: TranscriptRepository,
-    processingJobRepository: ProcessingJobRepository,
+    getDreamDetailStateUseCase: GetDreamDetailStateUseCase,
     audioPlaybackController: AudioPlaybackController,
     playAudioUseCase: PlayAudioUseCase,
     pauseAudioUseCase: PauseAudioUseCase,
@@ -50,10 +44,7 @@ fun NavGraphBuilder.detailScreen(
     ) { backStackEntry ->
         DetailRoute(
             dreamEntryId = backStackEntry.arguments?.getString(dreamEntryIdArg),
-            dreamRepository = dreamRepository,
-            audioRepository = audioRepository,
-            transcriptRepository = transcriptRepository,
-            processingJobRepository = processingJobRepository,
+            getDreamDetailStateUseCase = getDreamDetailStateUseCase,
             audioPlaybackController = audioPlaybackController,
             playAudioUseCase = playAudioUseCase,
             pauseAudioUseCase = pauseAudioUseCase,
@@ -70,10 +61,7 @@ fun NavGraphBuilder.detailScreen(
 @Composable
 private fun DetailRoute(
     dreamEntryId: String?,
-    dreamRepository: DreamRepository,
-    audioRepository: AudioRepository,
-    transcriptRepository: TranscriptRepository,
-    processingJobRepository: ProcessingJobRepository,
+    getDreamDetailStateUseCase: GetDreamDetailStateUseCase,
     audioPlaybackController: AudioPlaybackController,
     playAudioUseCase: PlayAudioUseCase,
     pauseAudioUseCase: PauseAudioUseCase,
@@ -87,10 +75,7 @@ private fun DetailRoute(
     val viewModel: DetailEditorViewModel = viewModel(
         factory = DetailEditorViewModel.factory(
             dreamEntryId = dreamEntryId,
-            dreamRepository = dreamRepository,
-            audioRepository = audioRepository,
-            transcriptRepository = transcriptRepository,
-            processingJobRepository = processingJobRepository,
+            getDreamDetailStateUseCase = getDreamDetailStateUseCase,
             audioPlaybackController = audioPlaybackController,
             playAudioUseCase = playAudioUseCase,
             pauseAudioUseCase = pauseAudioUseCase,

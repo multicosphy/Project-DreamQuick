@@ -68,6 +68,7 @@
   - 规则式最小标点恢复
   - 原始 transcript 与处理后 transcript 并存
 - AI 候选层与 `feature-review` 最小闭环已落地
+- detail / review 可见文案已完成首轮去工程态收敛，用户侧不再展示 `Transcript` / `Review` / `AI 标题` / `引擎不可用` 这类实现层措辞
 
 ## 当前最关键的现实结论
 - 平台 recognizer / 文件注入转写路线已退出正式主线
@@ -110,15 +111,20 @@
   - 知识库解释
 
 ## 当前最重要的已知架构债
-- transcript 写入、`processing_status`、`transcript_version` 还未事务收口
-- AI 候选写入、AI 快照回写、final 确认写回也未事务收口
-- `feature-detail` 已偏厚，后续不应继续横向堆 repository
+- transcript 写入、`processing_status`、`transcript_version` 已通过 `TranscriptionWorkflowRepository` 完成最小事务收口
+- AI 候选写入、AI 快照回写、`review_status = unreviewed` 已通过 `AiCandidateWorkflowRepository` 完成最小事务收口
+- `feature-detail` 已通过 `GetDreamDetailStateUseCase` 完成第一步收薄，后续不应重新横向堆 repository
+- detail / review 仍是最小 UI 闭环，后续应优先补空态、错误态、长文本和候选确认交互，而不是回退到工程占位说明
 - Sherpa transcript 性能指标当前只做本地日志，不做持久化
 - 当前标点恢复只是规则式最小实现，可读性提升有限
 - 长音频当前通过“时长上限 + timeout”保护，不是最终形态
 - 历史页删除当前是最小可用删除，不含恢复、回收站、批量管理
 
+## P1 后续问题
+- 用户反馈 Codex 压缩上下文时反复出现 `stream url connection` 问题。该问题在当前 DreamQuick 主线任务完成验收后再处理；除非后续有 app 内复现证据，否则先按 Codex/网络/上下文压缩链路问题排查，不要误判为 DreamQuick App 内部功能缺陷。
+- 已有第一版排查记录：`工程prd/P1_codex_stream_url_connection_diagnostics.md`。目前证据显示失败 endpoint 是 `/backend-api/codex/responses/compact`，失败请求约 0.9-1.0 MB / 20-23 万 tokens，并经由 `127.0.0.1:7897` 的 Clash Verge / mihomo 代理链路。
+
 ## 新对话建议启动模板
 可直接把下面这段发给新对话：
 
-“先阅读 `@工程prd/NEXT_CHAT_BOOTSTRAP.md`、`@工程prd/IMPLEMENTATION_STATUS.md`、`@工程prd/Doc 01-android_项目模块依赖图与模块职责清单_v_0.md`、`@工程prd/Doc_02_数据与接口契约_v_0.md`，再根据本轮任务阅读对应契约文档。请严格遵守模块边界，不要自由扩展到未授权层级。当前 transcript 正式主线已切到 Sherpa-ONNX，历史页删除、detail 滚动、transcript 性能指标与最小标点恢复已落地。” 
+“先阅读 `@工程prd/NEXT_CHAT_BOOTSTRAP.md`、`@工程prd/IMPLEMENTATION_STATUS.md`、`@工程prd/Doc 01-android_项目模块依赖图与模块职责清单_v_0.md`、`@工程prd/Doc_02_数据与接口契约_v_0.md`，再根据本轮任务阅读对应契约文档。请严格遵守模块边界，不要自由扩展到未授权层级。当前 transcript 正式主线已切到 Sherpa-ONNX，历史页删除、detail 滚动、transcript 性能指标与最小标点恢复已落地，detail / review 可见文案已完成首轮去工程态收敛。”
