@@ -11,4 +11,5 @@ data class AiExtractionResult(
     val modelName: String,
     val status: AiResultStatus,
     val errorCode: String?,
+    val reflection: AiReflection? = null,
 )

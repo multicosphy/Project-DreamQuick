@@ -15,4 +15,7 @@ data class AiResultData(
     val status: AiResultStatus,
     val errorCode: String?,
     val createdAt: Long,
+    val sourceTranscriptVersion: Int? = null,
+    val sourceTranscriptHash: String? = null,
+    val reflection: AiReflection? = null,
 )

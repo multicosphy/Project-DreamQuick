@@ -35,4 +35,6 @@ data class DreamAudioAssetEntity(
     val fileSizeBytes: Long,
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
+    @ColumnInfo(name = "source_audio_state", defaultValue = "'Available'")
+    val sourceAudioState: String,
 )

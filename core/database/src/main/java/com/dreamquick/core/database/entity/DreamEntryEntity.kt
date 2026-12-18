@@ -2,9 +2,13 @@ package com.dreamquick.core.database.entity
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "dream_entry")
+@Entity(
+    tableName = "dream_entry",
+    indices = [Index(value = ["deleted_at", "recorded_at", "id"])],
+)
 data class DreamEntryEntity(
     @PrimaryKey
     val id: String,
@@ -36,4 +40,10 @@ data class DreamEntryEntity(
     val transcriptVersion: Int,
     @ColumnInfo(name = "deleted_at")
     val deletedAt: Long?,
+    @ColumnInfo(name = "user_body")
+    val userBody: String? = null,
+    @ColumnInfo(name = "is_text_only", defaultValue = "0")
+    val isTextOnly: Boolean = false,
+    @ColumnInfo(name = "confirmed_tag_names", defaultValue = "''")
+    val confirmedTagNames: String = "",
 )

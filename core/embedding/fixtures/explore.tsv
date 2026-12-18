@@ -1,0 +1,16 @@
+split	group	query	positive	hardNegative
+explore	zh	想离开这里，却一步也走不动。	我拼命要跑，双腿像是灌满了铅。	我想离开这里，走了几步就上了公交车。
+explore	zh	熟悉的家人突然认不出我。	妈妈盯着眼前的孩子，问他是哪位陌生人。	熟悉的家人围在门口，一眼就叫出了我的名字。
+explore	zh	想念已经去世的人。	奶奶死后很久，我还是常常梦见她。	我出门不久就开始想念家里的小狗。
+explore	zh	被海浪淹没。	巨大的潮水卷来，一切都沉入水底。	我坐在海边录下海浪的声音。
+explore	en	I could not get to sleep.	Kept awake all night by relentless noise.	I went to sleep as soon as the noise died down.
+explore	en	Losing a loved one.	My mother died suddenly and the grief felt unbearable.	One of my favorite shoes disappeared in the garden.
+explore	en	How can I turn invisible?	Nobody was able to see me anymore.	I learned how to turn on a new lamp.
+explore	en	I fell from a great height.	Tumbling through the sky after stepping off the roof.	I watched the stars from a great height.
+explore	cross	有人在后面追我。	I was running away from a stranger chasing me.	I chased a strange dog down a street.
+explore	cross	在学校找不到自己的座位。	I could not find my desk in the classroom.	I was painting the walls of my old classroom.
+explore	cross	A city submerged by a flood.	洪水吞没了整座城市。	这座城市的人在河堤上看夕阳。
+explore	cross	Watching two moons in the sky.	抬头看夜空，天上挂着两个月亮。	我坐在月光下看时间。
+explore	zh	没见过的紫色昆虫。		妈妈在市场上挑选紫色的茄子。
+explore	en	Sailing a paper boat across a desert.		My father bought a boat for sea fishing.
+explore	cross	Snowflakes turned into letters.		我坐在炉火旁边拆开一封信。

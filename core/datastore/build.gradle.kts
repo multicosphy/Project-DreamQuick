@@ -9,6 +9,7 @@ android {
 
     defaultConfig {
         minSdk = libs.versions.minSdk.get().toInt()
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     compileOptions {
@@ -19,6 +20,8 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    sourceSets["androidTest"].assets.srcDir("src/test/resources")
 }
 
 dependencies {
@@ -26,4 +29,7 @@ dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:model"))
     implementation(libs.androidx.datastore.preferences)
+    testImplementation(libs.junit4)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

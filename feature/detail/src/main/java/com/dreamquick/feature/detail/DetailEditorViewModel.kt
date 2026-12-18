@@ -1,473 +1,265 @@
 package com.dreamquick.feature.detail
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.dreamquick.core.common.dream.resolvePreferredTranscriptText
 import com.dreamquick.core.domain.playback.AudioPlaybackController
-import com.dreamquick.core.domain.usecase.GetAsrAvailabilityUseCase
+import com.dreamquick.core.domain.repository.DreamRepository
+import com.dreamquick.core.domain.transcript.BackgroundTranscription
+import com.dreamquick.core.domain.usecase.DeleteSourceAudioUseCase
 import com.dreamquick.core.domain.usecase.GetDreamDetailStateUseCase
 import com.dreamquick.core.domain.usecase.PauseAudioUseCase
 import com.dreamquick.core.domain.usecase.PlayAudioUseCase
-import com.dreamquick.core.domain.usecase.TranscribeDreamUseCase
-import com.dreamquick.core.domain.usecase.UpdateDreamTitleUseCase
-import com.dreamquick.core.domain.usecase.UpdateTranscriptUseCase
 import com.dreamquick.core.model.audio.DreamAudioAsset
-import com.dreamquick.core.model.asr.AsrAvailabilityStatus
+import com.dreamquick.core.model.audio.SourceAudioState
 import com.dreamquick.core.model.dream.DreamEntry
-import com.dreamquick.core.model.dream.ProcessingStatus
+import com.dreamquick.core.model.dream.JournalDraft
 import com.dreamquick.core.model.playback.PlaybackState
 import com.dreamquick.core.model.playback.PlaybackStatus
 import com.dreamquick.core.model.processing.ProcessingJobData
 import com.dreamquick.core.model.processing.ProcessingJobStatus
 import com.dreamquick.core.model.transcript.TranscriptData
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-data class DetailEditorPlaybackUiState(
-    val audioExists: Boolean = false,
-    val durationMs: Long = 0L,
-    val positionMs: Long = 0L,
-    val playbackState: PlaybackState = PlaybackState.IDLE,
-    val isLoadingAudio: Boolean = false,
-    val canPlay: Boolean = false,
-    val errorMessage: String? = null,
-)
+internal enum class DetailIssue { DELETE, QUEUE, OBSERVE, PLAYBACK }
 
-data class DetailEditorUiState(
+internal data class DetailEditorUiState(
     val isLoading: Boolean = true,
+    val loadFailed: Boolean = false,
     val dreamEntry: DreamEntry? = null,
+    val savedBody: String = "",
+    val draft: JournalDraft? = null,
+    val editor: JournalEditor? = null,
     val mainAudioAsset: DreamAudioAsset? = null,
-    val audioFileExists: Boolean = false,
-    val audioFileMessage: String? = null,
-    val playback: DetailEditorPlaybackUiState = DetailEditorPlaybackUiState(),
-    val asrAvailabilityStatus: AsrAvailabilityStatus = AsrAvailabilityStatus.Unknown,
-    val asrAvailabilityMessage: String = "正在检查本地转写状态。",
+    val sourceAudioState: SourceAudioState? = null,
+    val deletionIncomplete: Boolean = false,
+    val isDeleting: Boolean = false,
+    val playback: PlaybackStatus = PlaybackStatus(),
     val latestTranscript: TranscriptData? = null,
-    val latestProcessingJob: ProcessingJobData? = null,
-    val statusLabel: String = "尚未转写",
-    val canTranscribe: Boolean = false,
-    val isSubmitting: Boolean = false,
-    val editableTitle: String = "",
-    val savedTitle: String = "",
-    val editableTranscript: String = "",
-    val savedTranscript: String = "",
-    val isSavingEdits: Boolean = false,
-    val saveMessage: String? = null,
-    val errorMessage: String? = null,
+    val latestJob: ProcessingJobData? = null,
+    val requesting: Boolean = false,
+    val cancelling: Boolean = false,
+    val issue: DetailIssue? = null,
 ) {
-    val hasUnsavedChanges: Boolean
-        get() = normalizeTitleInput(editableTitle) != normalizeTitleInput(savedTitle) ||
-            (latestTranscript != null &&
-                normalizeTranscriptInput(editableTranscript) != normalizeTranscriptInput(savedTranscript))
-
-    val canSaveEdits: Boolean
-        get() = !isLoading &&
-            !isSavingEdits &&
-            !isSubmitting &&
-            dreamEntry != null &&
-            hasUnsavedChanges
-
-    val canOpenReview: Boolean
-        get() = latestTranscript != null &&
-            !hasUnsavedChanges &&
-            !isSavingEdits &&
-            !isSubmitting
+    val audioAvailable get() = mainAudioAsset != null && sourceAudioState == SourceAudioState.Available
+    val processing get() = latestJob?.status == ProcessingJobStatus.QUEUED ||
+        latestJob?.status == ProcessingJobStatus.RUNNING
+    val canEdit get() = !isLoading && dreamEntry != null && !isDeleting && editor == null
+    val exceedsLimit get() = latestJob?.errorCode == "AudioTooLong" ||
+        latestJob?.errorCode == "AUDIO_DURATION_LIMIT_EXCEEDED"
+    val canTranscribe get() = canEdit && audioAvailable && !processing && !requesting && !cancelling &&
+        draft == null && !exceedsLimit
+    val canDeleteSourceAudio get() = canEdit && !processing && !requesting && !cancelling &&
+        (audioAvailable || deletionIncomplete)
+    val canOpenReview get() = canEdit && !processing && !requesting && savedBody.isNotBlank() && draft == null
 }
 
-class DetailEditorViewModel(
-    private val dreamEntryId: String?,
+internal class DetailEditorViewModel(
+    private val dreamEntryId: String,
     private val getDreamDetailStateUseCase: GetDreamDetailStateUseCase,
     private val audioPlaybackController: AudioPlaybackController,
     private val playAudioUseCase: PlayAudioUseCase,
     private val pauseAudioUseCase: PauseAudioUseCase,
-    private val getAsrAvailabilityUseCase: GetAsrAvailabilityUseCase,
-    private val transcribeDreamUseCase: TranscribeDreamUseCase,
-    private val updateTranscriptUseCase: UpdateTranscriptUseCase,
-    private val updateDreamTitleUseCase: UpdateDreamTitleUseCase,
+    private val deleteSourceAudioUseCase: DeleteSourceAudioUseCase,
+    private val dreamRepository: DreamRepository,
+    private val transcriptionQueue: BackgroundTranscription,
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(DetailEditorUiState())
-    val uiState: StateFlow<DetailEditorUiState> = _uiState.asStateFlow()
-
-    private var preparedAudioUri: String? = null
+    private val mutable = MutableStateFlow(DetailEditorUiState())
+    val uiState = mutable.asStateFlow()
+    private val reads = Mutex()
+    private var observer: Job? = null
+    private var jobRevision = 0L
+    private var ownedPlayback = false
+    private var audioRequest: Job? = null
 
     init {
         viewModelScope.launch {
             audioPlaybackController.stateFlow().collect { status ->
-                _uiState.update { state ->
-                    state.copy(playback = state.playback.fromStatus(status))
-                }
+                if (ownedPlayback) mutable.update { it.copy(playback = status) }
             }
         }
     }
 
     fun load() {
-        viewModelScope.launch { loadData() }
-    }
-
-    fun updateTitleInput(value: String) {
-        _uiState.update {
-            it.copy(editableTitle = value, saveMessage = null, errorMessage = null)
-        }
-    }
-
-    fun updateTranscriptInput(value: String) {
-        _uiState.update {
-            it.copy(editableTranscript = value, saveMessage = null, errorMessage = null)
-        }
-    }
-
-    fun saveEdits() {
-        val currentState = _uiState.value
-        val currentDreamEntry = currentState.dreamEntry ?: return
-        if (!currentState.canSaveEdits) return
-
-        val titleChanged = normalizeTitleInput(currentState.editableTitle) !=
-            normalizeTitleInput(currentState.savedTitle)
-        val transcriptChanged = currentState.latestTranscript != null &&
-            normalizeTranscriptInput(currentState.editableTranscript) !=
-            normalizeTranscriptInput(currentState.savedTranscript)
-
-        if (transcriptChanged && normalizeTranscriptInput(currentState.editableTranscript).isBlank()) {
-            _uiState.update { it.copy(errorMessage = "转写文字不能为空。") }
-            return
-        }
-
+        if (uiState.value.editor != null) return
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(isSavingEdits = true, saveMessage = null, errorMessage = null)
-            }
-            runCatching {
-                if (titleChanged) {
-                    updateDreamTitleUseCase(
-                        dreamEntryId = currentDreamEntry.id,
-                        title = currentState.editableTitle,
-                    )
-                }
-                if (transcriptChanged) {
-                    updateTranscriptUseCase(
-                        dreamEntryId = currentDreamEntry.id,
-                        editedTranscript = currentState.editableTranscript,
-                    )
-                }
-            }.onSuccess {
-                loadData(saveMessage = "修改已保存。")
-            }.onFailure { throwable ->
-                _uiState.update {
-                    it.copy(
-                        isSavingEdits = false,
-                        errorMessage = throwable.message ?: "保存失败，请稍后重试。",
-                    )
+            read()
+            if (uiState.value.dreamEntry?.isTextOnly == false && observer?.isActive != true) {
+                observer = launch {
+                    transcriptionQueue.observe(dreamEntryId)
+                        .distinctUntilChanged()
+                        .catch { error ->
+                            if (error is CancellationException) throw error
+                            mutable.update { it.copy(issue = DetailIssue.OBSERVE) }
+                        }
+                        .collect { job ->
+                            jobRevision++
+                            val previous = uiState.value.latestJob
+                            mutable.update { it.copy(latestJob = job) }
+                            if (job?.status == ProcessingJobStatus.SUCCESS && job != previous &&
+                                uiState.value.editor == null) read()
+                        }
                 }
             }
         }
     }
 
-    fun playAudio() {
-        if (!_uiState.value.playback.canPlay) return
-        viewModelScope.launch {
-            runCatching { playAudioUseCase() }
-                .onFailure { throwable ->
-                    _uiState.update {
-                        it.copy(
-                            playback = it.playback.copy(
-                                playbackState = PlaybackState.ERROR,
-                                errorMessage = throwable.message ?: "音频播放失败。",
-                            ),
-                        )
-                    }
-                }
+    // Reading never prepares the microphone, player or recognition model.
+    private suspend fun read() = reads.withLock {
+        if (uiState.value.editor != null) return@withLock
+        mutable.update { it.copy(isLoading = it.dreamEntry == null, loadFailed = false, issue = null) }
+        try {
+            val revision = jobRevision
+            val detail = getDreamDetailStateUseCase(dreamEntryId)
+            val draft = detail.dreamEntry?.let { dreamRepository.loadDraft(it.id) }
+            val body = detail.dreamEntry?.userBody ?: detail.readingCopy ?: detail.latestTranscript?.let {
+                resolvePreferredTranscriptText(it.transcriptTextEdited, it.transcriptTextNormalized, it.transcriptText)
+            }.orEmpty()
+            mutable.update {
+                if (it.editor != null) it else it.copy(
+                    isLoading = false,
+                    dreamEntry = detail.dreamEntry,
+                    draft = draft,
+                    savedBody = body,
+                    mainAudioAsset = detail.mainAudioAsset,
+                    sourceAudioState = detail.sourceAudioState,
+                    deletionIncomplete = detail.audioDeletionError != null,
+                    latestTranscript = detail.latestTranscript,
+                    latestJob = if (revision == jobRevision) detail.latestProcessingJob else it.latestJob,
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            mutable.update { it.copy(isLoading = false, loadFailed = true) }
         }
     }
 
-    fun pauseAudio() {
-        viewModelScope.launch {
-            runCatching { pauseAudioUseCase() }
-                .onFailure { throwable ->
-                    _uiState.update {
-                        it.copy(
-                            playback = it.playback.copy(
-                                playbackState = PlaybackState.ERROR,
-                                errorMessage = throwable.message ?: "音频暂停失败。",
-                            ),
-                        )
-                    }
-                }
+    fun beginEdit() {
+        val current = uiState.value
+        val dream = current.dreamEntry ?: return
+        if (!current.canEdit) return
+        stopListening()
+        mutable.update {
+            it.copy(
+                editor = JournalEditor(
+                    dreamRepository, viewModelScope, dream.id,
+                    dream.titleFinal.orEmpty(), current.savedBody, current.draft,
+                ),
+                issue = null,
+            )
         }
+    }
+
+    fun finishEdit() {
+        if (uiState.value.editor?.state?.value?.finished != true) return
+        mutable.update { it.copy(editor = null, isLoading = true) }
+        load()
     }
 
     fun transcribe() {
-        val targetId = dreamEntryId ?: return
-        val currentState = _uiState.value
-        if (currentState.isSubmitting) return
+        if (!uiState.value.canTranscribe) return
+        requestTranscription(cancel = false)
+    }
 
-        if (currentState.hasUnsavedChanges) {
-            _uiState.update { it.copy(errorMessage = "请先保存当前修改，再重新转写。") }
-            return
-        }
+    fun cancelTranscription() {
+        val current = uiState.value
+        if (!current.processing || current.cancelling || current.requesting) return
+        requestTranscription(cancel = true)
+    }
 
-        if (currentState.asrAvailabilityStatus != AsrAvailabilityStatus.Ready) {
-            _uiState.update {
-                it.copy(
-                    errorMessage = buildAvailabilityMessage(it.asrAvailabilityStatus),
-                    statusLabel = "本地转写暂不可用",
-                )
-            }
-            return
-        }
-
+    private fun requestTranscription(cancel: Boolean) {
+        mutable.update { it.copy(requesting = !cancel, cancelling = cancel, issue = null) }
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isSubmitting = true,
-                    saveMessage = null,
-                    errorMessage = null,
-                    statusLabel = "转写中",
-                    canTranscribe = false,
-                )
+            try {
+                if (cancel) transcriptionQueue.cancel(dreamEntryId) else transcriptionQueue.submit(dreamEntryId)
+                read()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutable.update { it.copy(issue = DetailIssue.QUEUE) }
+            } finally {
+                mutable.update { it.copy(requesting = false, cancelling = false) }
             }
-            runCatching { transcribeDreamUseCase(targetId) }
-                .onFailure { throwable ->
-                    _uiState.update {
-                        it.copy(
-                            isSubmitting = false,
-                            errorMessage = throwable.message ?: "转写失败，请稍后重试。",
-                        )
-                    }
+        }
+    }
+
+    fun deleteSourceAudio() {
+        if (!uiState.value.canDeleteSourceAudio) return
+        stopListening()
+        mutable.update { it.copy(isDeleting = true, issue = null) }
+        viewModelScope.launch {
+            try {
+                deleteSourceAudioUseCase(dreamEntryId)
+                read()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutable.update { it.copy(issue = DetailIssue.DELETE) }
+            } finally {
+                mutable.update { it.copy(isDeleting = false) }
+            }
+        }
+    }
+
+    fun togglePlayback() {
+        val current = uiState.value
+        val asset = current.mainAudioAsset ?: return
+        if (!current.audioAvailable || current.isDeleting || audioRequest?.isActive == true) return
+        mutable.update { it.copy(issue = null) }
+        ownedPlayback = true
+        audioRequest = viewModelScope.launch {
+            try {
+                if (current.playback.playbackState == PlaybackState.PLAYING) {
+                    pauseAudioUseCase()
+                } else {
+                    audioPlaybackController.prepare(asset.localUri)
+                    currentCoroutineContext().ensureActive()
+                    check(audioPlaybackController.stateFlow().value.playbackState != PlaybackState.ERROR)
+                    playAudioUseCase()
                 }
-            loadData()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutable.update { it.copy(issue = DetailIssue.PLAYBACK) }
+            }
         }
     }
 
-    private suspend fun loadData(saveMessage: String? = null) {
-        val targetId = dreamEntryId
-        if (targetId.isNullOrBlank()) {
-            _uiState.value = DetailEditorUiState(
-                isLoading = false,
-                statusLabel = "请选择一条梦记录进入详情。",
-                asrAvailabilityMessage = "当前没有可检查的梦记录。",
-            )
-            return
-        }
-
-        _uiState.update {
-            it.copy(
-                isLoading = true,
-                errorMessage = null,
-                saveMessage = saveMessage,
-                audioFileMessage = null,
-                asrAvailabilityMessage = "正在检查本地转写状态。",
-            )
-        }
-
-        val detailState = getDreamDetailStateUseCase(targetId)
-        val dreamEntry = detailState.dreamEntry
-        val audioAsset = detailState.mainAudioAsset
-        val audioFileExists = detailState.audioFileExists
-        prepareAudioIfNeeded(audioAsset, audioFileExists)
-        val availabilityStatus = getAsrAvailabilityUseCase()
-        val latestTranscript = detailState.latestTranscript
-        val latestJob = detailState.latestProcessingJob
-
-        val editableTitle = dreamEntry?.titleFinal?.takeIf { it.isNotBlank() }
-            ?: dreamEntry?.titleAi.orEmpty()
-        val editableTranscript = latestTranscript?.let {
-            resolvePreferredTranscriptText(
-                editedText = it.transcriptTextEdited,
-                normalizedText = it.transcriptTextNormalized,
-                rawText = it.transcriptText,
-            )
-        }.orEmpty()
-
-        _uiState.value = DetailEditorUiState(
-            isLoading = false,
-            dreamEntry = dreamEntry,
-            mainAudioAsset = audioAsset,
-            audioFileExists = audioFileExists,
-            audioFileMessage = buildAudioFileMessage(audioAsset, audioFileExists),
-            playback = buildInitialPlaybackUiState(audioAsset, audioFileExists),
-            asrAvailabilityStatus = availabilityStatus,
-            asrAvailabilityMessage = buildAvailabilityMessage(availabilityStatus),
-            latestTranscript = latestTranscript,
-            latestProcessingJob = latestJob,
-            statusLabel = buildStatusLabel(
-                dreamEntry = dreamEntry,
-                audioAsset = audioAsset,
-                audioFileExists = audioFileExists,
-                latestTranscript = latestTranscript,
-                latestJob = latestJob,
-                availabilityStatus = availabilityStatus,
-            ),
-            canTranscribe = canTranscribe(
-                dreamEntry = dreamEntry,
-                audioAsset = audioAsset,
-                audioFileExists = audioFileExists,
-                availabilityStatus = availabilityStatus,
-                isSubmitting = false,
-            ),
-            editableTitle = editableTitle,
-            savedTitle = editableTitle,
-            editableTranscript = editableTranscript,
-            savedTranscript = editableTranscript,
-            saveMessage = saveMessage,
-        )
-    }
-
-    private fun buildStatusLabel(
-        dreamEntry: DreamEntry?,
-        audioAsset: DreamAudioAsset?,
-        audioFileExists: Boolean,
-        latestTranscript: TranscriptData?,
-        latestJob: ProcessingJobData?,
-        availabilityStatus: AsrAvailabilityStatus,
-    ): String {
-        if (dreamEntry == null) return "梦记录不存在"
-        if (latestTranscript != null) return "转写已完成"
-        if (audioAsset != null && !audioFileExists) return "音频文件缺失"
-        if (availabilityStatus != AsrAvailabilityStatus.Ready) return "本地转写暂不可用"
-
-        return when {
-            latestJob?.status == ProcessingJobStatus.RUNNING -> "转写中"
-            latestJob?.status == ProcessingJobStatus.QUEUED -> "转写排队中"
-            latestJob?.status == ProcessingJobStatus.FAILED -> "转写失败，可重试"
-            dreamEntry.processingStatus == ProcessingStatus.TRANSCRIBING -> "转写中"
-            dreamEntry.processingStatus == ProcessingStatus.FAILED -> "转写失败，可重试"
-            else -> "尚未转写"
+    fun seekTo(positionMs: Long) {
+        if (!ownedPlayback || audioRequest?.isActive == true) return
+        viewModelScope.launch {
+            try {
+                audioPlaybackController.seekTo(positionMs.coerceIn(0L, uiState.value.playback.durationMs))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutable.update { it.copy(issue = DetailIssue.PLAYBACK) }
+            }
         }
     }
 
-    private suspend fun prepareAudioIfNeeded(
-        audioAsset: DreamAudioAsset?,
-        audioFileExists: Boolean,
-    ) {
-        val targetUri = audioAsset?.localUri
-        if (targetUri.isNullOrBlank() || !audioFileExists) {
-            preparedAudioUri = null
-            audioPlaybackController.stop()
-            return
-        }
-        if (preparedAudioUri == targetUri) return
-
-        _uiState.update {
-            it.copy(
-                playback = it.playback.copy(
-                    audioExists = true,
-                    isLoadingAudio = true,
-                    canPlay = false,
-                    errorMessage = null,
-                ),
-            )
-        }
-        preparedAudioUri = targetUri
-        audioPlaybackController.prepare(targetUri)
-    }
-
-    private fun buildInitialPlaybackUiState(
-        audioAsset: DreamAudioAsset?,
-        audioFileExists: Boolean,
-    ): DetailEditorPlaybackUiState {
-        val status = audioPlaybackController.stateFlow().value
-        return DetailEditorPlaybackUiState(
-            audioExists = audioAsset != null && audioFileExists,
-            durationMs = status.durationMs,
-            positionMs = status.positionMs,
-            playbackState = status.playbackState,
-            isLoadingAudio = status.playbackState == PlaybackState.PREPARING,
-            canPlay = audioAsset != null && audioFileExists && status.playbackState != PlaybackState.ERROR,
-            errorMessage = if (audioAsset != null && !audioFileExists) {
-                "音频文件不存在或不可访问。"
-            } else {
-                status.errorMessage
-            },
-        )
-    }
-
-    private fun buildAudioFileMessage(
-        audioAsset: DreamAudioAsset?,
-        audioFileExists: Boolean,
-    ): String? {
-        return if (audioAsset != null && !audioFileExists) {
-            "主音频文件不存在或不可访问，当前无法播放和转写。"
-        } else {
-            null
-        }
-    }
-
-    private fun buildAvailabilityMessage(status: AsrAvailabilityStatus): String {
-        return when (status) {
-            AsrAvailabilityStatus.Ready -> "本地转写已准备好，可以开始转写。"
-            AsrAvailabilityStatus.ModelMissing -> "本地转写资源未就绪，当前无法开始转写。"
-            AsrAvailabilityStatus.ModelCorrupted -> "本地转写资源不完整，请重新安装后再试。"
-            AsrAvailabilityStatus.EngineInitFailed -> "本地转写初始化失败，当前设备暂时无法转写。"
-            AsrAvailabilityStatus.UnsupportedAbi -> "当前设备暂不支持本地转写。"
-            AsrAvailabilityStatus.InsufficientStorage -> "设备存储空间不足，无法准备本地转写。"
-            AsrAvailabilityStatus.Unknown -> "暂时无法确认本地转写状态。"
-        }
-    }
-
-    private fun canTranscribe(
-        dreamEntry: DreamEntry?,
-        audioAsset: DreamAudioAsset?,
-        audioFileExists: Boolean,
-        availabilityStatus: AsrAvailabilityStatus,
-        isSubmitting: Boolean,
-    ): Boolean {
-        return !isSubmitting &&
-            dreamEntry != null &&
-            audioAsset != null &&
-            audioFileExists &&
-            availabilityStatus == AsrAvailabilityStatus.Ready
+    fun stopListening() {
+        if (!ownedPlayback) return
+        ownedPlayback = false
+        audioRequest?.cancel()
+        audioPlaybackController.release()
+        mutable.update { it.copy(playback = PlaybackStatus()) }
     }
 
     override fun onCleared() {
-        audioPlaybackController.release()
+        stopListening()
         super.onCleared()
     }
-
-    private fun DetailEditorPlaybackUiState.fromStatus(status: PlaybackStatus): DetailEditorPlaybackUiState {
-        return copy(
-            durationMs = status.durationMs,
-            positionMs = status.positionMs,
-            playbackState = status.playbackState,
-            isLoadingAudio = status.playbackState == PlaybackState.PREPARING,
-            canPlay = audioExists && status.playbackState != PlaybackState.ERROR,
-            errorMessage = status.errorMessage,
-        )
-    }
-
-    companion object {
-        fun factory(
-            dreamEntryId: String?,
-            getDreamDetailStateUseCase: GetDreamDetailStateUseCase,
-            audioPlaybackController: AudioPlaybackController,
-            playAudioUseCase: PlayAudioUseCase,
-            pauseAudioUseCase: PauseAudioUseCase,
-            getAsrAvailabilityUseCase: GetAsrAvailabilityUseCase,
-            transcribeDreamUseCase: TranscribeDreamUseCase,
-            updateTranscriptUseCase: UpdateTranscriptUseCase,
-            updateDreamTitleUseCase: UpdateDreamTitleUseCase,
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return DetailEditorViewModel(
-                    dreamEntryId = dreamEntryId,
-                    getDreamDetailStateUseCase = getDreamDetailStateUseCase,
-                    audioPlaybackController = audioPlaybackController,
-                    playAudioUseCase = playAudioUseCase,
-                    pauseAudioUseCase = pauseAudioUseCase,
-                    getAsrAvailabilityUseCase = getAsrAvailabilityUseCase,
-                    transcribeDreamUseCase = transcribeDreamUseCase,
-                    updateTranscriptUseCase = updateTranscriptUseCase,
-                    updateDreamTitleUseCase = updateDreamTitleUseCase,
-                ) as T
-            }
-        }
-    }
 }
-
-private fun normalizeTitleInput(value: String): String = value.trim()
-
-private fun normalizeTranscriptInput(value: String): String = value.trim()

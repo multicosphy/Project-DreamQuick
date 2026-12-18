@@ -23,9 +23,37 @@ captures/
 # Kotlin / Java generated files
 *.class
 
+# Local verification tools
+__pycache__/
+*.py[cod]
+
 # OS files
 .DS_Store
 Thumbs.db
 
 # Local Codex / editor planning state
 .cursor/
+/notes.md
+/task_plan.md
+/docs/DreamQuick_*
+/docs/superpowers/
+/工程prd/
+
+# Local model inputs. Fetch only the packs needed for a bundle or sideload.
+*.onnx
+/app/src/main/assets/sherpa-onnx/sherpa-onnx-paraformer-zh-2023-09-14/
+/dream_semantics/src/main/assets/
+.download-*/
+
+# Device evidence and local signing material
+*.jks
+*.keystore
+*.p12
+*.wav
+*.m4a
+*.db
+*.db-wal
+*.db-shm
+*.log
+*.hprof
+*.zip

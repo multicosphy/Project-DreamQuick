@@ -1,0 +1,21 @@
+plugins {
+    id 'com.android.ai-pack'
+}
+
+aiPack {
+    packName = "dream_speech"
+    dynamicDelivery { deliveryType = "on-demand" }
+}
+
+// Keep the existing local model path. AGP's pre-bundle task requires the asset path to contain
+// "<packName>/src/main/assets", so stage the two files there under build/ for bundles only.
+def staged = layout.buildDirectory.dir("generated/dream_speech/src/main/assets")
+def stage = tasks.register("stageSpeechPack", Copy) {
+    from(rootProject.layout.projectDirectory.dir(
+        "app/src/main/assets/sherpa-onnx/sherpa-onnx-paraformer-zh-2023-09-14"
+    ))
+    include "model.int8.onnx", "tokens.txt"
+    into staged
+}
+configurations.named("packElements").get().outgoing.artifacts.clear()
+artifacts.add("packElements", staged) { builtBy(stage) }

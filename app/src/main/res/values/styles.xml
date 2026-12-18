@@ -1,0 +1,9 @@
+<resources>
+    <style name="Theme.DreamQuick" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">#071424</item>
+        <item name="android:statusBarColor">#071424</item>
+        <item name="android:navigationBarColor">#071424</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">#C7A671</item>
+    </style>
+</resources>

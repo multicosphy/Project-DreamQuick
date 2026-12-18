@@ -3,145 +3,132 @@ package com.dreamquick.feature.record
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.dreamquick.core.domain.usecase.StartRecordingUseCase
-import com.dreamquick.core.domain.usecase.StopRecordingUseCase
-import kotlinx.coroutines.Job
+import com.dreamquick.core.domain.recorder.RecordingController
+import com.dreamquick.core.domain.recorder.RecordingPhase
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.sqrt
 
 data class RecordUiState(
+    val phase: RecordingPhase = RecordingPhase.IDLE,
     val isRecording: Boolean = false,
-    val currentRecordedAt: Long? = null,
     val elapsedDurationMs: Long = 0L,
-    val isBusy: Boolean = false,
+    val isBusy: Boolean = true,
+    val canStart: Boolean = false,
+    val canRetryRecoveryCheck: Boolean = false,
     val errorMessage: String? = null,
     val permissionMessage: String? = null,
     val saveFeedbackMessage: String? = null,
+    val pendingRecoveryId: String? = null,
+    val pendingRecoveryCount: Int = 0,
+    val pendingRecoveryCanSave: Boolean = true,
+    val unreadableRecoveryCount: Int = 0,
     val saveCompletedEventId: Int = 0,
 )
 
 class RecordViewModel(
-    private val startRecordingUseCase: StartRecordingUseCase,
-    private val stopRecordingUseCase: StopRecordingUseCase,
+    private val controller: RecordingController,
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(RecordUiState())
-    val uiState: StateFlow<RecordUiState> = _uiState.asStateFlow()
-    private var timerJob: Job? = null
+    private val mutableState = MutableStateFlow(RecordUiState())
+    val uiState: StateFlow<RecordUiState> = mutableState.asStateFlow()
+    private var discardPending = false
+
+    init {
+        viewModelScope.launch {
+            controller.state.collectLatest { state ->
+                mutableState.update { previous ->
+                    RecordUiState(
+                        phase = state.phase,
+                        isRecording = state.phase == RecordingPhase.RECORDING,
+                        elapsedDurationMs = controller.elapsedDurationMs(),
+                        isBusy = state.isBusy,
+                        canStart = state.canStart,
+                        canRetryRecoveryCheck = !state.recoveryChecked && !state.isBusy,
+                        errorMessage = state.errorMessage,
+                        permissionMessage = previous.permissionMessage,
+                        saveFeedbackMessage = state.savedDreamEntryId?.takeIf { state.saveCompletedEventId > 0 }?.let { "已保存" },
+                        pendingRecoveryId = state.pendingRecoveryId,
+                        pendingRecoveryCount = state.pendingRecoveryCount,
+                        pendingRecoveryCanSave = state.pendingRecoveryCanSave,
+                        unreadableRecoveryCount = state.unreadableRecoveryCount,
+                        saveCompletedEventId = state.saveCompletedEventId,
+                    )
+                }
+                while (state.phase == RecordingPhase.RECORDING) {
+                    mutableState.update { it.copy(elapsedDurationMs = controller.elapsedDurationMs()) }
+                    delay(1_000L)
+                }
+            }
+        }
+        refreshPendingRecordings()
+    }
+
+    fun refreshPendingRecordings() {
+        viewModelScope.launch { controller.refreshPendingRecordings() }
+    }
 
     fun startRecording() {
-        if (_uiState.value.isRecording || _uiState.value.isBusy) return
+        if (!controller.state.value.canStart) return
+        mutableState.update { it.copy(permissionMessage = null) }
+        controller.start()
+    }
 
+    suspend fun readLevel(): Float = normalizedPeak(controller.readPeakAmplitude())
+
+    fun stopRecording() = controller.stop()
+
+    fun retryPendingRecording() {
+        viewModelScope.launch { controller.retryPendingRecording() }
+    }
+
+    fun retainInterruptedRecording() {
+        viewModelScope.launch { controller.retainInterruptedRecording() }
+    }
+
+    fun cancelAndDiscardRecording(onDiscarded: () -> Unit) {
+        if (discardPending) return
+        val sessionId = controller.state.value.sessionId
+        if (!controller.discard()) return
+        discardPending = true
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isBusy = true,
-                    errorMessage = null,
-                    permissionMessage = null,
-                    saveFeedbackMessage = null,
-                )
-            }
-            runCatching {
-                startRecordingUseCase()
-            }.onSuccess { recordedAt ->
-                startTimer(recordedAt)
-                _uiState.update {
-                    it.copy(
-                        isRecording = true,
-                        currentRecordedAt = recordedAt,
-                        elapsedDurationMs = 0L,
-                        isBusy = false,
-                    )
+            try {
+                val state = controller.state.first {
+                    it.sessionId != sessionId || it.phase == RecordingPhase.IDLE || it.errorMessage != null
                 }
-            }.onFailure { throwable ->
-                stopTimer()
-                _uiState.update {
-                    it.copy(
-                        isBusy = false,
-                        errorMessage = throwable.message ?: "开始录音失败",
-                    )
-                }
+                if (state.sessionId == sessionId && state.phase == RecordingPhase.IDLE &&
+                    state.errorMessage == null && state.savedDreamEntryId == null) onDiscarded()
+            } finally {
+                discardPending = false
             }
         }
     }
 
-    fun stopRecording() {
-        val recordedAt = _uiState.value.currentRecordedAt ?: return
-        if (_uiState.value.isBusy) return
-
-        viewModelScope.launch {
-            _uiState.update { it.copy(isBusy = true, errorMessage = null) }
-            runCatching {
-                stopRecordingUseCase(recordedAt = recordedAt)
-            }.onSuccess {
-                stopTimer()
-                _uiState.update {
-                    it.copy(
-                        isRecording = false,
-                        currentRecordedAt = null,
-                        elapsedDurationMs = 0L,
-                        isBusy = false,
-                        saveFeedbackMessage = "已保存，正在返回历史记录。",
-                        saveCompletedEventId = it.saveCompletedEventId + 1,
-                    )
-                }
-            }.onFailure { throwable ->
-                stopTimer()
-                _uiState.value = RecordUiState(
-                    errorMessage = throwable.message ?: "停止录音失败",
-                )
-            }
-        }
+    fun consumeSavedEvent(eventId: Int): String? {
+        val state = controller.state.value
+        if (eventId <= 0 || state.saveCompletedEventId != eventId) return null
+        val id = state.savedDreamEntryId ?: return null
+        return id.takeIf { controller.consumeSavedEvent(eventId) }
     }
 
     fun onRecordPermissionDenied() {
-        _uiState.update {
-            it.copy(permissionMessage = "需要麦克风权限才能录音。")
-        }
+        mutableState.update { it.copy(permissionMessage = "需要麦克风权限才能录音。") }
     }
 
-    fun clearError() {
-        _uiState.update { it.copy(errorMessage = null, permissionMessage = null) }
-    }
-
-    override fun onCleared() {
-        stopTimer()
-        super.onCleared()
-    }
-
-    private fun startTimer(recordedAt: Long) {
-        stopTimer()
-        timerJob = viewModelScope.launch {
-            while (true) {
-                _uiState.update {
-                    it.copy(
-                        elapsedDurationMs = (System.currentTimeMillis() - recordedAt).coerceAtLeast(0L),
-                    )
-                }
-                delay(1_000L)
-            }
-        }
-    }
-
-    private fun stopTimer() {
-        timerJob?.cancel()
-        timerJob = null
-    }
-
+    // Clearing a page only cancels its observers. The service owns microphone cleanup.
     companion object {
-        fun factory(
-            startRecordingUseCase: StartRecordingUseCase,
-            stopRecordingUseCase: StopRecordingUseCase,
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return RecordViewModel(
-                    startRecordingUseCase = startRecordingUseCase,
-                    stopRecordingUseCase = stopRecordingUseCase,
-                ) as T
+        fun factory(controller: RecordingController): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T = RecordViewModel(controller) as T
             }
-        }
     }
 }
+
+/** Keep a quiet voice visible without turning a missing or silent sample into a pulse. */
+internal fun normalizedPeak(peak: Int?): Float = sqrt((peak ?: 0).coerceIn(0, 32767) / 32767f)

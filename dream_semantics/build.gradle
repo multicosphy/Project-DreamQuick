@@ -1,0 +1,8 @@
+plugins {
+    id 'com.android.ai-pack'
+}
+
+aiPack {
+    packName = "dream_semantics"
+    dynamicDelivery { deliveryType = "on-demand" }
+}

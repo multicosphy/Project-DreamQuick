@@ -4,8 +4,10 @@ import com.dreamquick.core.domain.repository.AudioRepository
 import com.dreamquick.core.domain.repository.DreamRepository
 import com.dreamquick.core.domain.repository.ProcessingJobRepository
 import com.dreamquick.core.domain.repository.TranscriptRepository
+import com.dreamquick.core.domain.transcript.TextPostProcessor
 import com.dreamquick.core.model.ai.AiCandidateTag
 import com.dreamquick.core.model.audio.DreamAudioAsset
+import com.dreamquick.core.model.audio.SourceAudioState
 import com.dreamquick.core.model.dream.DreamEntry
 import com.dreamquick.core.model.dream.DreamEntrySummary
 import com.dreamquick.core.model.dream.DreamSourceType
@@ -25,6 +27,56 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GetDreamDetailStateUseCaseTest {
+    @Test fun legacyDictationIsFormattedForReadingWithoutReplacingRawOrEditedWords() = runTest {
+        val raw = "我站在海边后来天亮了"
+        val punctuated = "我站在海边。后来天亮了。"
+        val transcript = detailTranscript("dream-1").copy(
+            transcriptText = raw, transcriptTextNormalized = "$raw。", transcriptTextEdited = null,
+        )
+        var calls = 0
+        suspend fun read(text: TranscriptData, manual: String? = null) = GetDreamDetailStateUseCase(
+            dreamRepository = DetailStateDreamRepository(detailDreamEntry("dream-1").copy(userBody = manual)),
+            audioRepository = DetailStateAudioRepository(detailAudioAsset("dream-1"), false, SourceAudioState.DeletedByUser),
+            transcriptRepository = DetailStateTranscriptRepository(text),
+            processingJobRepository = DetailStateProcessingJobRepository(null),
+            textPostProcessor = object : TextPostProcessor {
+                override fun process(rawText: String): String {
+                    calls++
+                    assertEquals("$raw。", rawText)
+                    return punctuated
+                }
+            },
+        )("dream-1")
+        val result = read(transcript)
+        assertSame(transcript, result.latestTranscript)
+        assertEquals(raw, result.latestTranscript?.transcriptText)
+        assertEquals(punctuated, result.readingCopy)
+        assertNull(read(transcript, "梦醒时我还在海边").readingCopy)
+        assertNull(read(transcript.copy(transcriptTextEdited = "我手改过")).readingCopy)
+        assertNull(read(transcript.copy(transcriptTextNormalized = punctuated)).readingCopy)
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun incompleteDeletionKeepsTextReadableAndAudioDisabled() = runTest {
+        val transcript = detailTranscript("dream-1").copy(transcriptTextEdited = "edited")
+        val entry = detailDreamEntry("dream-1").copy(titleFinal = "my title")
+        val audio = object : AudioRepository by DetailStateAudioRepository(detailAudioAsset("dream-1"), false) {
+            override suspend fun refreshSourceAudioState(dreamEntryId: String): SourceAudioState {
+                throw com.dreamquick.core.domain.repository.SourceAudioDeletionIncompleteException(IllegalStateException("locked"))
+            }
+        }
+        val state = GetDreamDetailStateUseCase(
+            DetailStateDreamRepository(entry), audio,
+            DetailStateTranscriptRepository(transcript), DetailStateProcessingJobRepository(null),
+        )("dream-1")
+        assertSame(entry, state.dreamEntry)
+        assertSame(transcript, state.latestTranscript)
+        assertEquals(SourceAudioState.DeletedByUser, state.sourceAudioState)
+        assertFalse(state.audioFileExists)
+        assertTrue(state.audioDeletionError != null)
+    }
+
     @Test
     fun returnsAggregatedDreamDetailStateForExistingEntry() = runTest {
         val dreamEntry = detailDreamEntry("dream-1")
@@ -41,7 +93,8 @@ class GetDreamDetailStateUseCaseTest {
         val state = useCase("dream-1")
 
         assertSame(dreamEntry, state.dreamEntry)
-        assertSame(audioAsset, state.mainAudioAsset)
+        assertEquals(audioAsset, state.mainAudioAsset)
+        assertEquals(SourceAudioState.Available, state.sourceAudioState)
         assertTrue(state.audioFileExists)
         assertSame(transcript, state.latestTranscript)
         assertSame(job, state.latestProcessingJob)
@@ -69,6 +122,27 @@ class GetDreamDetailStateUseCaseTest {
         assertEquals(0, audioRepository.mainAudioReads)
         assertEquals(0, transcriptRepository.latestReads)
         assertEquals(0, processingJobRepository.latestReads)
+    }
+
+    @Test
+    fun deletedAndMissingAudioRetainTextAndRemainDistinct() = runTest {
+        for (audioState in listOf(SourceAudioState.DeletedByUser, SourceAudioState.MissingUnexpectedly)) {
+            val transcript = detailTranscript("dream-1").copy(transcriptTextEdited = "edited")
+            val useCase = GetDreamDetailStateUseCase(
+                dreamRepository = DetailStateDreamRepository(detailDreamEntry("dream-1")),
+                audioRepository = DetailStateAudioRepository(detailAudioAsset("dream-1"), false, audioState),
+                transcriptRepository = DetailStateTranscriptRepository(transcript),
+                processingJobRepository = DetailStateProcessingJobRepository(null),
+            )
+
+            val state = useCase("dream-1")
+
+            assertEquals(audioState, state.sourceAudioState)
+            assertEquals(audioState, state.mainAudioAsset?.sourceAudioState)
+            assertFalse(state.audioFileExists)
+            assertSame(transcript, state.latestTranscript)
+            assertEquals("dream-1", state.dreamEntry?.id)
+        }
     }
 }
 
@@ -104,6 +178,7 @@ private class DetailStateDreamRepository(
 private class DetailStateAudioRepository(
     private val audioAsset: DreamAudioAsset?,
     private val audioExists: Boolean,
+    private val audioState: SourceAudioState = if (audioExists) SourceAudioState.Available else SourceAudioState.MissingUnexpectedly,
 ) : AudioRepository {
     var mainAudioReads = 0
 
@@ -115,6 +190,8 @@ private class DetailStateAudioRepository(
     }
 
     override suspend fun verifyAudioExists(dreamEntryId: String): Boolean = audioExists
+    override suspend fun refreshSourceAudioState(dreamEntryId: String): SourceAudioState = audioState
+    override suspend fun deleteSourceAudio(dreamEntryId: String): SourceAudioState = detailStateUnused()
 }
 
 private class DetailStateTranscriptRepository(

@@ -6,4 +6,7 @@ data class DreamEntrySummaryProjection(
     val durationMs: Long,
     val sourceType: String,
     val title: String?,
+    val sourceAudioState: String,
+    val bodyPreview: String,
+    val isTextOnly: Boolean,
 )

@@ -1,0 +1,67 @@
+split	group	query	positive	hardNegative
+dev	zh	火车开了，我还在翻口袋找那张票，车上的人隔着窗朝我挥手。	检票口放下了栏杆。我攥着刚找到的登机牌，眼看飞机滑远了。	我买了站台票来送人，火车开了，我隔着窗朝朋友挥手。
+dev	zh	台下坐满了人。我穿着戏服站在灯底下，第一句词怎么也想不起来。	轮到我作毕业演讲，望着礼堂里一排排眼睛，脑子突然空了。	台下没坐人。我穿着戏服，一边背台词一边试灯。
+dev	zh	奶奶又在灶台前包饺子。我明明记得，去年冬天就给她下了葬。	过世多年的外公照旧在阳台浇花，我靠着门看了他好久。	去年冬天奶奶教我包饺子。灶台前太挤，我们搬去了客厅。
+dev	zh	我打着伞往前跑，脚尖一离地就越过了屋顶，整个小镇都在下面。	两臂一张，风便托着我滑过山谷，河细得像一根线。	我打着伞站在屋顶，底下整个小镇都断了电，我一点也不敢往前走。
+dev	zh	镜子里的人没有跟着我抬手，反倒先一步关了灯。	水面上映着我的脸，我没动，那张脸却冲我眨了眨眼。	我对着镜子抬手，镜子里的人也抬手。我伸手关了灯。
+dev	zh	走廊尽头有人追过来。我拼命蹬腿，鞋底却像粘在地砖上。	身后的狼越来越近，我想赶快逃走，脚下的沙却没到了膝盖。	走廊地砖刚打过蜡，鞋底太滑，我一下就把追我的人甩开了。
+dev	zh	手机里存的全是陌生号码，连妈妈那一栏都变成了问号。	家里出了急事，我在电话簿里翻了半天，亲人的名字都消失了。	妈妈让我把陌生号码存进手机，备注那一栏我打了个问号。
+dev	zh	一推开出租屋的门，里面居然是小学教室，黑板上还留着我的名字。	我从办公室拐进茶水间，迎面却是小时候住的老院子。	小学教室的门没锁。我替同学把黑板上的名字擦了才回出租屋。
+dev	zh	一群水母在废弃的电影院里亮起来，银幕上一个字也没有。		电影院放完了水母的纪录片，散场时我在银幕上看见了摄影师的名字。
+dev	zh	我每打一个喷嚏，窗外就有一棵树落光叶子。		窗外的树还没落叶，猫钻进毛衣，我连着打了几个喷嚏。
+dev	zh	我在旧书摊买了一张能闻到春天味道的地图。		春天我把旧地图卖给书摊老板，换了一本字典。
+dev	zh	有人拿冰块给我的影子量体温，报出来的是明天的日期。		医生嘱咐明天再来量体温，冰块要用毛巾包好。
+test	zh	电梯过了顶楼还在往上冲，我把每层的按钮都按了一遍也没用。	缆车越升越高，早就越过了终点，我一再拉紧急制动都停不下来。	修好按钮以后，我坐电梯到顶楼。途中每层都有人上下。
+test	zh	我想喊醒睡在对铺的人，张着嘴怎么也发不出声音。	桥要断了，我扯开嗓子提醒前面的游客，却连一声咳嗽都挤不出。	我只喊了一声，对铺的人就醒了，还叫我声音轻点。
+test	zh	站在海底才发现我没戴氧气瓶。试着吸了一口气，竟和平时一样。	潜到池子最深处，我松开捏鼻子的手，居然可以在水里自在地呼吸。	氧气瓶快空了，我没敢再往海底潜，赶紧浮上来吸气。
+test	zh	期限已经到了，可我从来没听说过这门课，桌上还摊着一份空白卷子。	毕业典礼当天教务处通知我，还有一科根本没修，拿不到学位。	我提前交了卷子，这门课每周都去，最后一道题留了空白。
+test	zh	我背着弟弟往高处爬，洪水已经漫过了楼下的门牌。	大浪冲进村里，我抱起小女儿跑上山坡避险。	洪水退去后我和弟弟回到楼下，重新把门牌钉了上去。
+test	zh	门锁没换，钥匙也能转，里面的人却说这家从来没有我这个孩子。	我回故乡过节，爸妈把我当成问路的过客，还客气地给我指了方向。	门锁换了，钥匙转不动。家里人听见动静，赶忙给我开门。
+test	zh	把灯芯剪短一点，窗台上的月亮就瘦了一圈。		窗台的油灯快灭了，借着月亮的光我才找到剪灯芯的剪刀。
+test	zh	我排队给一朵云办护照，工作人员坚持要它本人签字。		护照上签字的地方写错了，工作人员让我重新排队。
+test	zh	院子里的井每隔七分钟吐出一把还带着体温的钥匙。		我花了七分钟才用磁铁把钥匙从院子里的井里捞出来。
+test	zh	躺在邮筒里听雨，投进来的每封信都折成了小船。		下雨前我赶到邮筒旁，寄了一封给造船厂的信。
+dev	en	I turned the corner by the bakery and wound up on the very same corner for the fifth time.	Every path out of the woods deposited me back beside the same fallen tree.	On the fifth corner I finally spotted the bakery and bought a loaf for the walk home.
+dev	en	There was a knock under the floorboards. I lifted one and found a whole extra apartment beneath mine.	Behind the wardrobe in my bedroom I discovered a staircase down to rooms I never knew we had.	The people in the apartment beneath mine knocked to ask when the work on my floorboards would end.
+dev	en	I tried to smile for a photo and a front tooth dropped into my palm.	Something rattled as I spoke. I spat two of my molars into a cup.	In the photo I had a gap in my smile. My first adult tooth had finally come in.
+dev	en	I was in line for coffee when I realized I had left the house in nothing but a towel.	Halfway through a board meeting I looked down and saw I had forgotten to put on trousers.	I left the house fully dressed, carrying a towel to the pool and a cup of coffee for my friend.
+dev	en	Every time I packed the last box another pile of clothes appeared on the bed.	I washed up until dawn, but fresh plates kept materializing in the sink as soon as I finished.	After I packed the last box the bed was finally clear of clothes and I could sleep.
+dev	en	My old dog ran out to meet me, still wearing the collar I had buried with him.	The cat we lost years ago was alive again and curled up on my pillow as usual.	My dog ran out to meet me without his collar. We found it buried in the garden.
+dev	en	The exam room was locked. Through the glass I could see everyone else already writing.	Rehearsal had started without me. I pounded on the sealed studio door and nobody let me in.	I locked the exam room after everyone else left and stayed behind to clean the glass.
+dev	en	I was driving downhill and the brake pedal went right through the floor.	The bicycle picked up speed on the slope and squeezing both levers did nothing to slow it.	I tapped the brake pedal once and the car came to a smooth stop at the bottom of the hill.
+dev	en	There were tiny brass bells sewn inside the peaches at the market.		The market bell rang as I paid the fruit seller for a basket of peaches.
+dev	en	I rented an hour of daylight from a woman who kept it in a biscuit tin.		We spent the last hour of daylight baking biscuits and putting them away in tins.
+dev	en	At noon my shadow folded itself into a neat square and slipped into my coat pocket.		At noon I found a folded receipt in my coat pocket and read it in the shade.
+dev	en	I could tell the age of a mountain by tasting the snow on its summit.		The snow on the summit made the mountain too dangerous for us to climb.
+test	en	I waved both arms from the pier. My friends looked straight through me and boarded without a word.	At my birthday dinner nobody could see or hear me, even when I stood on the table.	My friends waved back from the pier and held the boat until I boarded.
+test	en	The baby had slipped out of the stroller in a crowded arcade. I ran from shop to shop calling her name.	I lost sight of my little brother at the fair and searched every stall in a panic.	I pushed the baby through the crowded arcade. She slept in the stroller the whole time.
+test	en	No matter how far I stretched, the key on the hook moved just beyond my fingertips.	Each time I reached for the rope from the water, it drifted another inch out of reach.	I stretched out a hand, took the key off the hook and opened the gate.
+test	en	I woke up in my room, made tea, and woke up in my room again. The kettle was still cold.	I got out of bed and brushed my teeth three times, only to discover I was still asleep each time.	I woke up early, made tea in my room and let the kettle go cold while I read.
+test	en	The footbridge was coming apart behind me. I had to keep moving to stay above the river.	The ice broke under my heels one step at a time as I dashed across the frozen pond.	The river had gone down. I walked back and forth across the repaired footbridge.
+test	en	I heard my own voice on the other end of the phone telling me what I was about to say.	The person on the radio sounded exactly like me and spoke each of my thoughts a second in advance.	I left a message on my phone and played it back to check how my voice sounded.
+test	en	Goldfish were swimming in the spaces between the lines of my notebook.		I wrote three lines in my notebook about the goldfish in the pond.
+test	en	The woman at the toll booth asked for one of my freckles instead of money.		I paid the woman at the toll booth and counted the money she gave me back.
+test	en	A flock of red umbrellas migrated south in a perfect V above the station.		I waited under a red umbrella outside the station for the southbound bus.
+test	en	My suitcase was full of the sound of someone practicing scales in another building.		I packed the sheet music in my suitcase after practicing scales at home.
+dev	cross	我赶到婚礼现场才发现自己是新娘，连对方的名字都不知道。	I was suddenly the groom at a ceremony and had never met the person next to me at the altar.	我赶到婚礼现场，替认识多年的新娘整理了头纱。
+dev	cross	The beach kept shrinking. By the time I stood up there was nowhere dry to put my feet.	潮水从四面涌来，我脚下的小岛只剩巴掌大的一块陆地。	退潮后沙滩变宽了，我们在干燥的沙地上赤脚踢球。
+dev	cross	大伙都在笑，我听得清每个音节，却突然听不懂自己的母语了。	My family spoke to me at dinner and the familiar words had turned into meaningless sounds.	Everyone laughed when I translated the joke into my native language.
+dev	cross	I grew so tall that I had to crawl through the doorway of my own kitchen.	我变成了巨人，回家只能趴着挤进客厅，连椅子都坐不了。	I crawled through a tiny doorway and came out in a kitchen tall enough for a giant.
+dev	cross	我拼命往楼下跑，推开安全门却发现自己还在二十楼。	I descended flight after flight of stairs and the landing number never changed.	I ran downstairs from the twentieth floor and reached the street through the fire door.
+dev	cross	The person in the family portrait stepped out of the frame and sat down beside me.	墙上画里的小姑娘提着裙摆走到了我的床边。	我坐在家人旁边，一起挑了只相框装那张合影。
+dev	cross	老师把我叫到黑板前，粉笔一落下，写出来的全是陌生的符号。	I tried to sign my name on the form, but my hand kept drawing letters from an alphabet I didn't know.	老师在黑板上画了一排符号，我用粉笔在下面写出了正确答案。
+dev	cross	I knew a train was coming but my sister couldn't hear me yelling at her to get off the tracks.	我在岸上拼命喊孩子快回来，他却听不见我的警告，继续朝深水走。	My sister heard me yelling and got off the tracks long before the train arrived.
+dev	cross	我在云端开了一家修理破旧彩虹的铺子。		I bought a rainbow umbrella at a repair shop just before the clouds broke.
+dev	cross	I peeled a lemon and found a working compass inside.		我按指南针的方向找到了柠檬园，摘下一颗剥开尝了尝。
+dev	cross	积木搭成的城市在我打哈欠时齐刷刷熄了灯。		I turned off the lamp after building a toy city out of blocks.
+dev	cross	Birds were spelling my street address in the sky with their wings.		街边的路牌上落了一只鸟，挡住了门牌号。
+test	cross	我走进一间考场，所有考生都是年轻时的妈妈，连助考老师也是。	Every passenger on the bus had my father's face as it looked in his old school pictures.	妈妈年轻时当过老师，她在考场里逐个检查考生的证件。
+test	cross	I kept running through the airport, but every sign pointed me to a different gate.	我快迟到了，通往考场的路标却一再改变方向，根本找不到教室。	机场里的标牌一路指向同一个登机口，我还有时间坐下喝杯茶。
+test	cross	我看着自己的手一点点变透明，接着连胳膊也看不见了。	My feet faded away first and then I could see the carpet through my knees.	I held a transparent sheet in my hands and could see my arms through it.
+test	cross	I pulled a loose thread on my sleeve and the whole street began to unravel.	我扯了一下毛线头，周围的房子就一排排散成了纱线。	I sat on the street and mended the loose thread on my sleeve.
+test	cross	我躲在衣柜里不敢出声，门外的脚步走了又回来。	I hid under a bed, holding my breath as heavy boots paced outside the room.	I heard footsteps outside, came out of the wardrobe and greeted my friends.
+test	cross	I tried to pay for groceries, but my banknotes had all turned into blank paper.	结账时我才看清，钱包里装的硬币全变成了不值钱的纽扣。	我用纸币付清菜钱，收银员把一张空白的纸塞进了袋子里。
+test	cross	有一艘轮船在我的茶杯里发出汽笛声。		I put down my cup of tea when the ship sounded its horn across the harbor.
+test	cross	The moon had a zipper down the middle and a man was replacing the lining.		月光下，一位裁缝正在给我的外套换拉链和衬里。
+test	cross	我坐在理发店里，理发师从我的头发里剪出了四季。		The barber cut my hair at the same shop every season.
+test	cross	An old oak tree asked me to read its rings out loud like a bedtime story.		我坐在老橡树旁，给孩子读了一个关于年轮的睡前故事。

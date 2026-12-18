@@ -6,12 +6,16 @@ import com.dreamquick.core.database.dao.AiResultDao
 import com.dreamquick.core.database.dao.DreamAudioAssetDao
 import com.dreamquick.core.database.dao.DreamEntryDao
 import com.dreamquick.core.database.dao.DreamTranscriptDao
+import com.dreamquick.core.database.dao.JournalDao
 import com.dreamquick.core.database.dao.ProcessingJobDao
 import com.dreamquick.core.database.dao.UserLexiconItemDao
 import com.dreamquick.core.database.entity.DreamAiResultEntity
 import com.dreamquick.core.database.entity.DreamAudioAssetEntity
 import com.dreamquick.core.database.entity.DreamEntryEntity
 import com.dreamquick.core.database.entity.DreamTranscriptEntity
+import com.dreamquick.core.database.entity.JournalDraftEntity
+import com.dreamquick.core.database.entity.JournalFeedbackEntity
+import com.dreamquick.core.database.entity.JournalVectorEntity
 import com.dreamquick.core.database.entity.ProcessingJobEntity
 import com.dreamquick.core.database.entity.UserLexiconItemEntity
 
@@ -23,9 +27,12 @@ import com.dreamquick.core.database.entity.UserLexiconItemEntity
         ProcessingJobEntity::class,
         DreamAiResultEntity::class,
         UserLexiconItemEntity::class,
+        JournalDraftEntity::class,
+        JournalFeedbackEntity::class,
+        JournalVectorEntity::class,
     ],
-    version = 6,
-    exportSchema = false,
+    version = 10,
+    exportSchema = true,
 )
 abstract class DreamDatabase : RoomDatabase() {
     abstract fun dreamEntryDao(): DreamEntryDao
@@ -39,4 +46,6 @@ abstract class DreamDatabase : RoomDatabase() {
     abstract fun aiResultDao(): AiResultDao
 
     abstract fun userLexiconItemDao(): UserLexiconItemDao
+
+    abstract fun journalDao(): JournalDao
 }

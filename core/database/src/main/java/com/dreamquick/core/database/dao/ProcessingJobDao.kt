@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.dreamquick.core.database.entity.ProcessingJobEntity
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ProcessingJobDao {
@@ -61,7 +62,7 @@ interface ProcessingJobDao {
         """
         SELECT * FROM processing_job
         WHERE dream_entry_id = :dreamEntryId AND job_type = :jobType
-        ORDER BY scheduled_at DESC
+        ORDER BY attempt_count DESC, scheduled_at DESC, id DESC
         LIMIT 1
         """
     )
@@ -69,6 +70,16 @@ interface ProcessingJobDao {
         dreamEntryId: String,
         jobType: String,
     ): ProcessingJobEntity?
+
+    @Query("""
+        SELECT * FROM processing_job
+        WHERE dream_entry_id = :dreamEntryId AND job_type = 'TRANSCRIBE'
+        ORDER BY attempt_count DESC, scheduled_at DESC, id DESC LIMIT 1
+    """)
+    fun observeTranscription(dreamEntryId: String): Flow<ProcessingJobEntity?>
+
+    @Query("SELECT * FROM processing_job WHERE id = :jobId AND job_type = 'TRANSCRIBE'")
+    suspend fun transcriptionById(jobId: String): ProcessingJobEntity?
 
     @Query(
         """

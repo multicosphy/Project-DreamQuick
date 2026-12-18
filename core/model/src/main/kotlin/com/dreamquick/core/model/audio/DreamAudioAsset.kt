@@ -8,4 +8,5 @@ data class DreamAudioAsset(
     val durationMs: Long,
     val fileSizeBytes: Long,
     val createdAt: Long,
+    val sourceAudioState: SourceAudioState = SourceAudioState.Available,
 )

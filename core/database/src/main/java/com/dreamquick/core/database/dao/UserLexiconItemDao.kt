@@ -10,7 +10,7 @@ import com.dreamquick.core.database.entity.UserLexiconItemEntity
 
 @Dao
 interface UserLexiconItemDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: UserLexiconItemEntity)
 
     @Update

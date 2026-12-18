@@ -8,6 +8,11 @@ interface AiResultRepository {
         aiResultData: AiResultData,
     )
 
+    suspend fun saveAiResultAndUpdateDream(
+        dreamEntryId: String,
+        aiResultData: AiResultData,
+    ): AiResultData
+
     suspend fun getLatest(dreamEntryId: String): AiResultData?
 
     suspend fun getVersion(

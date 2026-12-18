@@ -14,13 +14,21 @@ fun NavGraphBuilder.historyScreen(
     updateDreamTitleUseCase: UpdateDreamTitleUseCase,
     onBack: () -> Unit,
     onOpenDetail: (String) -> Unit,
+    semanticResults: (@Composable (String) -> Unit)? = null,
+    onWrite: (() -> Unit)? = null,
+    onOpenDraft: ((String) -> Unit)? = null,
+    enabled: () -> Boolean = { true },
 ) {
     composable(route = historyRoute) {
+        if (!enabled()) return@composable
         HistoryRoute(
             dreamRepository = dreamRepository,
             updateDreamTitleUseCase = updateDreamTitleUseCase,
             onBack = onBack,
             onOpenDetail = onOpenDetail,
+            semanticResults = semanticResults,
+            onWrite = onWrite,
+            onOpenDraft = onOpenDraft,
         )
     }
 }
@@ -31,6 +39,9 @@ private fun HistoryRoute(
     updateDreamTitleUseCase: UpdateDreamTitleUseCase,
     onBack: () -> Unit,
     onOpenDetail: (String) -> Unit,
+    semanticResults: (@Composable (String) -> Unit)?,
+    onWrite: (() -> Unit)?,
+    onOpenDraft: ((String) -> Unit)?,
 ) {
     val viewModel: HistoryEditorViewModel = viewModel(
         factory = HistoryEditorViewModel.factory(
@@ -43,5 +54,8 @@ private fun HistoryRoute(
         viewModel = viewModel,
         onBack = onBack,
         onOpenDetail = onOpenDetail,
+        semanticResults = semanticResults,
+        onWrite = onWrite,
+        onOpenDraft = onOpenDraft,
     )
 }

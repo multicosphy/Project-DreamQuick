@@ -6,8 +6,8 @@ class StartRecordingUseCase(
     private val audioRecorder: AudioRecorder,
 ) {
     suspend operator fun invoke(): Long {
-        val recordedAt = System.currentTimeMillis()
-        audioRecorder.start()
-        return recordedAt
+        return audioRecorder.start()
     }
+
+    suspend fun readPeakAmplitude(): Int? = audioRecorder.readPeakAmplitude()
 }

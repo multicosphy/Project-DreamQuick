@@ -10,9 +10,12 @@ import com.dreamquick.core.database.entity.UserLexiconItemEntity
 import com.dreamquick.core.model.ai.AiCandidateSummary
 import com.dreamquick.core.model.ai.AiCandidateTag
 import com.dreamquick.core.model.ai.AiCandidateTitle
+import com.dreamquick.core.model.ai.AiReflection
+import com.dreamquick.core.model.ai.AiReflectionSection
 import com.dreamquick.core.model.ai.AiResultData
 import com.dreamquick.core.model.ai.AiResultStatus
 import com.dreamquick.core.model.audio.DreamAudioAsset
+import com.dreamquick.core.model.audio.SourceAudioState
 import com.dreamquick.core.model.dream.DreamEntry
 import com.dreamquick.core.model.dream.DreamEntrySummary
 import com.dreamquick.core.model.dream.ProcessingStatus
@@ -44,6 +47,8 @@ internal fun DreamEntryEntity.toModel(): DreamEntry = DreamEntry(
     processingStatus = ProcessingStatus.valueOf(processingStatus),
     transcriptVersion = transcriptVersion,
     deletedAt = deletedAt,
+    userBody = userBody,
+    isTextOnly = isTextOnly,
 )
 
 internal fun DreamEntry.toEntity(): DreamEntryEntity = DreamEntryEntity(
@@ -62,6 +67,9 @@ internal fun DreamEntry.toEntity(): DreamEntryEntity = DreamEntryEntity(
     processingStatus = processingStatus.name,
     transcriptVersion = transcriptVersion,
     deletedAt = deletedAt,
+    userBody = userBody,
+    isTextOnly = isTextOnly,
+    confirmedTagNames = confirmedTags.searchableTagNames(),
 )
 
 internal fun DreamEntrySummaryProjection.toModel(): DreamEntrySummary = DreamEntrySummary(
@@ -70,6 +78,9 @@ internal fun DreamEntrySummaryProjection.toModel(): DreamEntrySummary = DreamEnt
     durationMs = durationMs,
     sourceType = DreamSourceType.valueOf(sourceType),
     title = title,
+    sourceAudioState = SourceAudioState.fromStorage(sourceAudioState),
+    bodyPreview = bodyPreview,
+    isTextOnly = isTextOnly,
 )
 
 internal fun DreamAudioAssetEntity.toModel(): DreamAudioAsset = DreamAudioAsset(
@@ -80,6 +91,7 @@ internal fun DreamAudioAssetEntity.toModel(): DreamAudioAsset = DreamAudioAsset(
     durationMs = durationMs,
     fileSizeBytes = fileSizeBytes,
     createdAt = createdAt,
+    sourceAudioState = SourceAudioState.fromStorage(sourceAudioState),
 )
 
 internal fun DreamAudioAsset.toEntity(): DreamAudioAssetEntity = DreamAudioAssetEntity(
@@ -90,6 +102,7 @@ internal fun DreamAudioAsset.toEntity(): DreamAudioAssetEntity = DreamAudioAsset
     durationMs = durationMs,
     fileSizeBytes = fileSizeBytes,
     createdAt = createdAt,
+    sourceAudioState = sourceAudioState.name,
 )
 
 internal fun DreamTranscriptEntity.toModel(): TranscriptData = TranscriptData(
@@ -201,6 +214,9 @@ internal fun DreamAiResultEntity.toModel(): AiResultData = AiResultData(
     status = AiResultStatus.valueOf(status),
     errorCode = errorCode,
     createdAt = createdAt,
+    sourceTranscriptVersion = sourceTranscriptVersion,
+    sourceTranscriptHash = sourceTranscriptHash,
+    reflection = reflectionJson.toAiReflection(),
 )
 
 internal fun AiResultData.toEntity(): DreamAiResultEntity = DreamAiResultEntity(
@@ -218,7 +234,13 @@ internal fun AiResultData.toEntity(): DreamAiResultEntity = DreamAiResultEntity(
     status = status.name,
     errorCode = errorCode,
     createdAt = createdAt,
+    sourceTranscriptVersion = sourceTranscriptVersion,
+    sourceTranscriptHash = sourceTranscriptHash,
+    reflectionJson = reflection?.toJsonString() ?: "{}",
 )
+
+internal fun List<AiCandidateTag>.searchableTagNames(): String =
+    joinToString(separator = "\n") { it.value }
 
 internal fun List<AiCandidateTag>.toJsonString(): String {
     return JSONArray().apply {
@@ -231,6 +253,9 @@ internal fun List<AiCandidateTag>.toJsonString(): String {
                     put("sourceSpanStart", candidate.sourceSpanStart)
                     put("sourceSpanEnd", candidate.sourceSpanEnd)
                     put("confirmed", candidate.confirmed)
+                    put("referenceId", candidate.referenceId)
+                    put("evidenceLevel", candidate.evidenceLevel)
+                    put("explanation", candidate.explanation)
                 },
             )
         }
@@ -251,6 +276,9 @@ internal fun String.toAiCandidateTags(): List<AiCandidateTag> {
                     sourceSpanStart = item.optNullableInt("sourceSpanStart"),
                     sourceSpanEnd = item.optNullableInt("sourceSpanEnd"),
                     confirmed = item.optBoolean("confirmed", false),
+                    referenceId = item.optNullableString("referenceId"),
+                    evidenceLevel = item.optNullableString("evidenceLevel"),
+                    explanation = item.optNullableString("explanation"),
                 ),
             )
         }
@@ -259,6 +287,62 @@ internal fun String.toAiCandidateTags(): List<AiCandidateTag> {
 
 private fun JSONObject.optNullableInt(key: String): Int? {
     return if (isNull(key)) null else optInt(key)
+}
+
+private fun JSONObject.optNullableString(key: String): String? {
+    return if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
+}
+
+private fun AiReflection.toJsonString(): String {
+    return JSONObject().apply {
+        put("disclaimer", disclaimer)
+        put(
+            "sections",
+            JSONArray().apply {
+                sections.forEach { section ->
+                    put(
+                        JSONObject().apply {
+                            put("id", section.id)
+                            put("title", section.title)
+                            put("body", section.body)
+                            put("referenceIds", JSONArray(section.referenceIds))
+                        },
+                    )
+                }
+            },
+        )
+    }.toString()
+}
+
+private fun String.toAiReflection(): AiReflection? {
+    if (isBlank() || this == "{}") return null
+    val root = JSONObject(this)
+    val sectionsJson = root.optJSONArray("sections") ?: return null
+    val sections = buildList {
+        for (index in 0 until sectionsJson.length()) {
+            val item = sectionsJson.getJSONObject(index)
+            val referenceIdsJson = item.optJSONArray("referenceIds")
+            val referenceIds = buildList {
+                if (referenceIdsJson != null) {
+                    for (referenceIndex in 0 until referenceIdsJson.length()) {
+                        add(referenceIdsJson.getString(referenceIndex))
+                    }
+                }
+            }
+            add(
+                AiReflectionSection(
+                    id = item.getString("id"),
+                    title = item.getString("title"),
+                    body = item.getString("body"),
+                    referenceIds = referenceIds,
+                ),
+            )
+        }
+    }
+    return AiReflection(
+        sections = sections,
+        disclaimer = root.optString("disclaimer"),
+    )
 }
 
 private fun String.toLexiconAliases(): List<String> {

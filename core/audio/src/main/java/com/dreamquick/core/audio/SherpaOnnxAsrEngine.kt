@@ -1,150 +1,123 @@
 package com.dreamquick.core.audio
 
+import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
 import com.dreamquick.core.domain.asr.AsrEngine
 import com.dreamquick.core.domain.asr.AsrResult
-import com.dreamquick.core.model.asr.AsrAvailabilityStatus
 import com.dreamquick.core.model.asr.AsrFailureReason
 import com.dreamquick.core.model.transcript.TranscriptPerformanceMetrics
 import com.dreamquick.core.model.transcript.TranscriptStatus
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import kotlin.math.roundToInt
 
 class SherpaOnnxAsrEngine(
     private val modelManager: SherpaModelManager,
     private val config: SherpaOnnxEngineConfig,
 ) : AsrEngine {
+    private val operation = Mutex()
+
     override suspend fun transcribe(
         localUri: String,
         fileFormat: String,
         preferredLanguage: String?,
-    ): AsrResult = withContext(Dispatchers.IO) {
+    ): AsrResult = operation.withLock { withContext(Dispatchers.IO) {
+        val context = currentCoroutineContext()
+        context.ensureActive()
         val totalStartAt = SystemClock.elapsedRealtime()
-        val availability = modelManager.checkAvailability()
-        if (availability != AsrAvailabilityStatus.Ready) {
-            return@withContext failureResult(
-                failureReason = AsrFailureReason.ModelNotReady,
-                languageCode = preferredLanguage ?: config.languageCode ?: "zh-CN",
-                errorCode = availability.name,
-            )
-        }
-
+        val language = preferredLanguage ?: "und"
         val audioFile = File(localUri)
-        if (!audioFile.exists() || !audioFile.isFile) {
-            return@withContext failureResult(
-                failureReason = AsrFailureReason.AudioFileMissing,
-                languageCode = preferredLanguage ?: config.languageCode ?: "zh-CN",
-                errorCode = "AUDIO_FILE_MISSING",
-            )
-        }
-
-        val inputDurationMs = runCatching { readAudioDurationMs(audioFile) }.getOrNull()
-        if (inputDurationMs != null && inputDurationMs > config.maxAudioDurationMs) {
-            return@withContext failureResult(
-                failureReason = AsrFailureReason.AudioDecodeFailed,
-                languageCode = preferredLanguage ?: config.languageCode ?: "zh-CN",
-                errorCode = "AUDIO_DURATION_LIMIT_EXCEEDED",
-            )
+        if (!audioFile.isFile) {
+            return@withContext failureResult(AsrFailureReason.AudioFileMissing, language, "AUDIO_FILE_MISSING")
         }
 
         val decodeStartAt = SystemClock.elapsedRealtime()
-        val decodedAudio = runCatching {
+        val audio = try {
             decodeToMonoSamples(audioFile)
-        }.getOrElse {
-            return@withContext failureResult(
-                failureReason = AsrFailureReason.AudioDecodeFailed,
-                languageCode = preferredLanguage ?: config.languageCode ?: "zh-CN",
-                errorCode = it::class.simpleName ?: "AUDIO_DECODE_FAILED",
-            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: AsrProcessingException) {
+            context.ensureActive()
+            return@withContext failureResult(failure.reason, language, failure.code)
+        } catch (failure: Exception) {
+            context.ensureActive()
+            return@withContext failureResult(AsrFailureReason.AudioDecodeFailed, language, failure::class.simpleName ?: "AUDIO_DECODE_FAILED")
         }
-        val decodeElapsedMs = SystemClock.elapsedRealtime() - decodeStartAt
-
-        if (decodedAudio.samples.isEmpty()) {
-            return@withContext failureResult(
-                failureReason = AsrFailureReason.AudioDecodeFailed,
-                languageCode = preferredLanguage ?: config.languageCode ?: "zh-CN",
-                errorCode = "AUDIO_DECODE_EMPTY",
-            )
+        val decodeMs = SystemClock.elapsedRealtime() - decodeStartAt
+        if (audio.samples.isEmpty()) {
+            return@withContext failureResult(AsrFailureReason.AudioDecodeFailed, language, "AUDIO_DECODE_EMPTY")
         }
 
-        val modelDir = modelManager.getModelDir()
-            ?: return@withContext failureResult(
-                failureReason = AsrFailureReason.ModelNotReady,
-                languageCode = preferredLanguage ?: config.languageCode ?: "zh-CN",
-                errorCode = "MODEL_DIR_UNAVAILABLE",
-            )
-
-        var recognizer: OfflineRecognizer? = null
-        var stream: com.k2fsa.sherpa.onnx.OfflineStream? = null
-        try {
-            val modelPreparationStartAt = SystemClock.elapsedRealtime()
-            recognizer = OfflineRecognizer(config = config.buildRecognizerConfig(modelDir))
-            val modelPreparationMs = SystemClock.elapsedRealtime() - modelPreparationStartAt
-            stream = recognizer.createStream()
-            stream.acceptWaveform(decodedAudio.samples, sampleRate = decodedAudio.sampleRate)
-            val inferenceStartAt = SystemClock.elapsedRealtime()
-            val result = withTimeout(config.recognitionTimeoutMs) {
-                recognizer.decode(stream)
-                recognizer.getResult(stream)
-            }
-            val inferenceMs = SystemClock.elapsedRealtime() - inferenceStartAt
-            val rawText = result.text.trim()
-            if (rawText.isBlank()) {
-                return@withContext failureResult(
-                    failureReason = AsrFailureReason.RecognitionReturnedEmpty,
-                    languageCode = preferredLanguage ?: config.languageCode ?: "zh-CN",
-                    errorCode = "RECOGNITION_RETURNED_EMPTY",
+        modelManager.nativeAccess.withLock {
+            context.ensureActive()
+            val modelDir = modelManager.getModelDir()
+                ?: return@withContext failureResult(AsrFailureReason.ModelNotReady, language, "MODEL_DIR_UNAVAILABLE")
+            var recognizer: OfflineRecognizer? = null
+            var stream: com.k2fsa.sherpa.onnx.OfflineStream? = null
+            try {
+                var preparationMs = 0L
+                var inferenceMs = 0L
+                val result = checkedNativeCall(config.recognitionTimeoutFor(audio.audioDurationMs), SystemClock::elapsedRealtime) { checkpoint ->
+                    val preparationStart = SystemClock.elapsedRealtime()
+                    val nativeRecognizer = OfflineRecognizer(config = config.buildRecognizerConfig(modelDir))
+                    recognizer = nativeRecognizer
+                    checkpoint()
+                    preparationMs = SystemClock.elapsedRealtime() - preparationStart
+                    val nativeStream = nativeRecognizer.createStream()
+                    stream = nativeStream
+                    checkpoint()
+                    nativeStream.acceptWaveform(audio.samples, sampleRate = config.sampleRate)
+                    checkpoint()
+                    val inferenceStart = SystemClock.elapsedRealtime()
+                    nativeRecognizer.decode(nativeStream)
+                    checkpoint()
+                    val nativeResult = nativeRecognizer.getResult(nativeStream)
+                    inferenceMs = SystemClock.elapsedRealtime() - inferenceStart
+                    nativeResult
+                }
+                val rawText = result.text.trim()
+                if (rawText.isBlank()) {
+                    return@withContext failureResult(AsrFailureReason.RecognitionReturnedEmpty, language, "RECOGNITION_RETURNED_EMPTY")
+                }
+                AsrResult(
+                    text = rawText, normalizedText = rawText, languageCode = transcriptLanguage(rawText),
+                    pauses = speechPauses(rawText, result.tokens, result.timestamps, audio.samples, config.sampleRate),
+                    confidenceAvg = null, engineType = "local", engineName = "sherpa-onnx-${config.modelType}",
+                    status = TranscriptStatus.SUCCESS, errorCode = null, failureReason = null,
+                    performanceMetrics = TranscriptPerformanceMetrics.create(
+                        modelPreparationMs = preparationMs,
+                        audioDecodeMs = (decodeMs - audio.resampleMs).coerceAtLeast(0L),
+                        resampleMs = audio.resampleMs, inferenceMs = inferenceMs, normalizationMs = 0L,
+                        totalMs = SystemClock.elapsedRealtime() - totalStartAt, audioDurationMs = audio.audioDurationMs,
+                    ),
                 )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: AsrProcessingException) {
+                context.ensureActive()
+                failureResult(failure.reason, language, failure.code)
+            } catch (failure: Exception) {
+                context.ensureActive()
+                failureResult(AsrFailureReason.EngineRuntimeFailed, language, failure::class.simpleName ?: "ENGINE_RUNTIME_FAILED")
+            } catch (failure: LinkageError) {
+                context.ensureActive()
+                failureResult(AsrFailureReason.EngineRuntimeFailed, language, failure::class.simpleName ?: "ENGINE_LINK_FAILED")
+            } finally {
+                // No detached worker: native calls have returned before either resource is released.
+                runCatching { stream?.release() }
+                runCatching { recognizer?.release() }
             }
-
-            return@withContext AsrResult(
-                text = rawText,
-                normalizedText = rawText,
-                languageCode = preferredLanguage ?: config.languageCode ?: "zh-CN",
-                confidenceAvg = null,
-                engineType = "local",
-                engineName = "sherpa-onnx-${config.modelType}",
-                status = TranscriptStatus.SUCCESS,
-                errorCode = null,
-                failureReason = null,
-                performanceMetrics = TranscriptPerformanceMetrics.create(
-                    modelPreparationMs = modelPreparationMs,
-                    audioDecodeMs = (decodeElapsedMs - decodedAudio.resampleMs).coerceAtLeast(0L),
-                    resampleMs = decodedAudio.resampleMs,
-                    inferenceMs = inferenceMs,
-                    normalizationMs = 0L,
-                    totalMs = SystemClock.elapsedRealtime() - totalStartAt,
-                    audioDurationMs = decodedAudio.audioDurationMs,
-                ),
-            )
-        } catch (_: TimeoutCancellationException) {
-            return@withContext failureResult(
-                failureReason = AsrFailureReason.RecognitionTimedOut,
-                languageCode = preferredLanguage ?: config.languageCode ?: "zh-CN",
-                errorCode = "RECOGNITION_TIMED_OUT",
-            )
-        } catch (throwable: Throwable) {
-            return@withContext failureResult(
-                failureReason = AsrFailureReason.EngineRuntimeFailed,
-                languageCode = preferredLanguage ?: config.languageCode ?: "zh-CN",
-                errorCode = throwable::class.simpleName ?: "ENGINE_RUNTIME_FAILED",
-            )
-        } finally {
-            runCatching { stream?.release() }
-            runCatching { recognizer?.release() }
         }
-    }
+    } }
 
     private fun failureResult(
         failureReason: AsrFailureReason,
@@ -165,133 +138,96 @@ class SherpaOnnxAsrEngine(
         )
     }
 
-    private fun readAudioDurationMs(sourceFile: File): Long {
-        val extractor = MediaExtractor()
-        try {
-            extractor.setDataSource(sourceFile.absolutePath)
-            val trackIndex = (0 until extractor.trackCount).firstOrNull { index ->
-                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: return 0L
-            val format = extractor.getTrackFormat(trackIndex)
-            return if (format.containsKey(MediaFormat.KEY_DURATION)) {
-                format.getLong(MediaFormat.KEY_DURATION) / 1000L
-            } else {
-                0L
-            }
-        } finally {
-            runCatching { extractor.release() }
-        }
-    }
-
-    private fun decodeToMonoSamples(sourceFile: File): DecodedAudioSamples {
+    private suspend fun decodeToMonoSamples(sourceFile: File): DecodedAudioSamples {
+        val context = currentCoroutineContext()
+        val budget = DecodeBudget(config.decodeTimeoutMs, config.decodeStallTimeoutMs, SystemClock::elapsedRealtime)
+        fun checkpoint() { context.ensureActive(); budget.check() }
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
-
+        var converter: StreamingPcm16Converter? = null
+        var resampleMs = 0L
         try {
+            checkpoint()
             extractor.setDataSource(sourceFile.absolutePath)
-            val trackIndex = (0 until extractor.trackCount).firstOrNull { index ->
-                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            checkpoint()
+            val track = (0 until extractor.trackCount).firstOrNull {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
             } ?: error("No audio track found.")
-
-            extractor.selectTrack(trackIndex)
-            val inputFormat = extractor.getTrackFormat(trackIndex)
-            val mimeType = inputFormat.getString(MediaFormat.KEY_MIME) ?: error("Missing audio mime type.")
-            codec = MediaCodec.createDecoderByType(mimeType)
+            extractor.selectTrack(track)
+            val inputFormat = extractor.getTrackFormat(track)
+            checkpoint()
+            if (inputFormat.containsKey(MediaFormat.KEY_DURATION) &&
+                inputFormat.getLong(MediaFormat.KEY_DURATION) / 1000L > config.maxAudioDurationMs
+            ) {
+                throw AsrProcessingException(AsrFailureReason.AudioTooLong, "AUDIO_DURATION_LIMIT_EXCEEDED")
+            }
+            codec = MediaCodec.createDecoderByType(inputFormat.getString(MediaFormat.KEY_MIME) ?: error("Missing audio mime type."))
             codec.configure(inputFormat, null, null, 0)
             codec.start()
-
-            var sampleRate = inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            var channelCount = inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-            val pcmBytes = ByteArrayOutputStream()
-            val bufferInfo = MediaCodec.BufferInfo()
+            checkpoint()
+            val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
-
             while (!outputDone) {
+                checkpoint()
                 if (!inputDone) {
-                    val inputBufferIndex = codec.dequeueInputBuffer(TIMEOUT_US)
-                    if (inputBufferIndex >= 0) {
-                        val inputBuffer = codec.getInputBuffer(inputBufferIndex)
-                            ?: error("Missing codec input buffer.")
-                        val sampleSize = extractor.readSampleData(inputBuffer, 0)
-                        if (sampleSize < 0) {
-                            codec.queueInputBuffer(
-                                inputBufferIndex,
-                                0,
-                                0,
-                                0L,
-                                MediaCodec.BUFFER_FLAG_END_OF_STREAM,
-                            )
+                    val inputIndex = codec.dequeueInputBuffer(TIMEOUT_US)
+                    if (inputIndex >= 0) {
+                        val input = codec.getInputBuffer(inputIndex) ?: error("Missing codec input buffer.")
+                        val size = extractor.readSampleData(input, 0)
+                        if (size < 0) {
+                            codec.queueInputBuffer(inputIndex, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
+                            budget.progress()
                         } else {
-                            codec.queueInputBuffer(
-                                inputBufferIndex,
-                                0,
-                                sampleSize,
-                                extractor.sampleTime,
-                                0,
-                            )
+                            codec.queueInputBuffer(inputIndex, 0, size, extractor.sampleTime, 0)
                             extractor.advance()
+                            if (size > 0) budget.progress()
                         }
                     }
                 }
-
-                when (val outputBufferIndex = codec.dequeueOutputBuffer(bufferInfo, TIMEOUT_US)) {
-                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        val outputFormat = codec.outputFormat
-                        sampleRate = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                        channelCount = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                    }
-
+                when (val outputIndex = codec.dequeueOutputBuffer(info, TIMEOUT_US)) {
+                    MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> checkpoint()
                     MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
-
-                    else -> if (outputBufferIndex >= 0) {
-                        val outputBuffer = codec.getOutputBuffer(outputBufferIndex)
-                        if (outputBuffer != null && bufferInfo.size > 0) {
-                            val chunk = ByteArray(bufferInfo.size)
-                            outputBuffer.position(bufferInfo.offset)
-                            outputBuffer.limit(bufferInfo.offset + bufferInfo.size)
-                            outputBuffer.get(chunk)
-                            pcmBytes.write(chunk)
-                        }
-                        codec.releaseOutputBuffer(outputBufferIndex, false)
-                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            outputDone = true
+                    else -> if (outputIndex >= 0) {
+                        try {
+                            checkpoint()
+                            require(info.size >= 0 && info.offset >= 0) { "Invalid PCM buffer metadata." }
+                            if (info.size > 0) {
+                                val format = codec.outputFormat
+                                val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                                val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                                val encoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) format.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
+                                if (encoding != AudioFormat.ENCODING_PCM_16BIT || channels !in 1..2 || rate !in 1..192_000) {
+                                    throw AsrProcessingException(AsrFailureReason.UnsupportedAudioFormat, "UNSUPPORTED_PCM_FORMAT")
+                                }
+                                val sink = converter ?: StreamingPcm16Converter(
+                                    channels, rate, config.sampleRate, config.maxAudioDurationMs, config.maxDecodedSampleBytes,
+                                    checkpoint = { context.ensureActive(); budget.progress() },
+                                ).also { converter = it }
+                                if (sink.channelCount != channels || sink.sourceSampleRate != rate) {
+                                    throw AsrProcessingException(AsrFailureReason.UnsupportedAudioFormat, "PCM_FORMAT_CHANGED")
+                                }
+                                val output = codec.getOutputBuffer(outputIndex) ?: error("Missing codec output buffer.")
+                                require(info.offset >= 0 && info.size <= output.capacity() - info.offset) { "Invalid PCM buffer bounds." }
+                                val view = output.duplicate().apply { clear(); limit(info.offset + info.size); position(info.offset) }
+                                val start = SystemClock.elapsedRealtime()
+                                sink.accept(view)
+                                resampleMs += SystemClock.elapsedRealtime() - start
+                            }
+                            outputDone = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+                            if (info.size > 0 || outputDone) budget.progress()
+                        } finally {
+                            codec.releaseOutputBuffer(outputIndex, false)
                         }
                     }
                 }
             }
-
-            val monoSamples = convertPcm16ToMonoFloatSamples(
-                pcmBytes = pcmBytes.toByteArray(),
-                channelCount = channelCount,
-            )
-            val resampleStartAt = SystemClock.elapsedRealtime()
-            val normalizedSampleRate = if (sampleRate == config.sampleRate) {
-                sampleRate
-            } else {
-                config.sampleRate
-            }
-            val resampled = if (sampleRate == config.sampleRate) {
-                monoSamples
-            } else {
-                resampleMonoSamples(
-                    input = monoSamples,
-                    sourceSampleRate = sampleRate,
-                    targetSampleRate = config.sampleRate,
-                )
-            }
-            val resampleMs = SystemClock.elapsedRealtime() - resampleStartAt
-            return DecodedAudioSamples(
-                samples = resampled,
-                sampleRate = normalizedSampleRate,
-                audioDurationMs = if (normalizedSampleRate > 0) {
-                    (resampled.size * 1000L) / normalizedSampleRate.toLong()
-                } else {
-                    0L
-                },
-                resampleMs = resampleMs,
-            )
+            checkpoint()
+            val start = SystemClock.elapsedRealtime()
+            val samples = converter?.finish() ?: FloatArray(0)
+            resampleMs += SystemClock.elapsedRealtime() - start
+            return DecodedAudioSamples(samples, samples.size * 1000L / config.sampleRate, resampleMs)
         } finally {
             runCatching { codec?.stop() }
             runCatching { codec?.release() }
@@ -299,63 +235,6 @@ class SherpaOnnxAsrEngine(
         }
     }
 
-    private fun convertPcm16ToMonoFloatSamples(
-        pcmBytes: ByteArray,
-        channelCount: Int,
-    ): FloatArray {
-        if (pcmBytes.isEmpty()) return FloatArray(0)
-        val shortBuffer = ByteBuffer.wrap(pcmBytes)
-            .order(ByteOrder.LITTLE_ENDIAN)
-            .asShortBuffer()
-        val shorts = ShortArray(shortBuffer.remaining())
-        shortBuffer.get(shorts)
-
-        if (channelCount <= 1) {
-            return FloatArray(shorts.size) { index ->
-                shorts[index] / PCM_16_BIT_MAX
-            }
-        }
-
-        val frameCount = shorts.size / channelCount
-        return FloatArray(frameCount) { frameIndex ->
-            var sum = 0f
-            repeat(channelCount) { channelIndex ->
-                val sampleIndex = frameIndex * channelCount + channelIndex
-                sum += shorts[sampleIndex] / PCM_16_BIT_MAX
-            }
-            sum / channelCount
-        }
-    }
-
-    private fun resampleMonoSamples(
-        input: FloatArray,
-        sourceSampleRate: Int,
-        targetSampleRate: Int,
-    ): FloatArray {
-        if (input.isEmpty() || sourceSampleRate == targetSampleRate) return input
-
-        val ratio = targetSampleRate.toDouble() / sourceSampleRate.toDouble()
-        val targetLength = (input.size * ratio).roundToInt().coerceAtLeast(1)
-        return FloatArray(targetLength) { index ->
-            val sourcePosition = index / ratio
-            val leftIndex = sourcePosition.toInt().coerceIn(0, input.lastIndex)
-            val rightIndex = (leftIndex + 1).coerceAtMost(input.lastIndex)
-            val fraction = (sourcePosition - leftIndex).toFloat()
-            val leftValue = input[leftIndex]
-            val rightValue = input[rightIndex]
-            leftValue + (rightValue - leftValue) * fraction
-        }
-    }
-
-    private data class DecodedAudioSamples(
-        val samples: FloatArray,
-        val sampleRate: Int,
-        val audioDurationMs: Long,
-        val resampleMs: Long,
-    )
-
-    private companion object {
-        const val TIMEOUT_US = 10_000L
-        const val PCM_16_BIT_MAX = 32768f
-    }
+    private data class DecodedAudioSamples(val samples: FloatArray, val audioDurationMs: Long, val resampleMs: Long)
+    private companion object { const val TIMEOUT_US = 10_000L }
 }

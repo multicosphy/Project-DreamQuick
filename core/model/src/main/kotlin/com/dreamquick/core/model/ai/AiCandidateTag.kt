@@ -7,4 +7,7 @@ data class AiCandidateTag(
     val sourceSpanStart: Int?,
     val sourceSpanEnd: Int?,
     val confirmed: Boolean,
+    val referenceId: String? = null,
+    val evidenceLevel: String? = null,
+    val explanation: String? = null,
 )

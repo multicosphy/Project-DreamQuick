@@ -18,4 +18,7 @@ data class DreamEntry(
     val processingStatus: ProcessingStatus,
     val transcriptVersion: Int,
     val deletedAt: Long?,
+    /** Independent of the current ASR version: re-transcribing never changes this text. */
+    val userBody: String? = null,
+    val isTextOnly: Boolean = false,
 )

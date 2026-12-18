@@ -50,4 +50,10 @@ data class DreamAiResultEntity(
     val errorCode: String?,
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
+    @ColumnInfo(name = "source_transcript_version")
+    val sourceTranscriptVersion: Int?,
+    @ColumnInfo(name = "source_transcript_hash")
+    val sourceTranscriptHash: String?,
+    @ColumnInfo(name = "reflection_json")
+    val reflectionJson: String,
 )

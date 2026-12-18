@@ -11,8 +11,10 @@ const val lexiconRoute = "settings/lexicon"
 fun NavGraphBuilder.lexiconScreen(
     lexiconRepository: LexiconRepository,
     onBack: () -> Unit,
+    enabled: () -> Boolean = { true },
 ) {
     composable(route = lexiconRoute) {
+        if (!enabled()) return@composable
         LexiconRoute(
             lexiconRepository = lexiconRepository,
             onBack = onBack,

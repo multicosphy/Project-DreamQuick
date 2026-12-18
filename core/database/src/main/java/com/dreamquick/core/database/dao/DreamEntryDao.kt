@@ -2,18 +2,27 @@ package com.dreamquick.core.database.dao
 
 import androidx.room.Dao
 import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import com.dreamquick.core.database.dao.projection.DreamEntrySummaryProjection
 import com.dreamquick.core.database.entity.DreamEntryEntity
 
 @Dao
 interface DreamEntryDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // REPLACE would delete existing transcripts, edits and relation data on a repeated save.
+    @Insert
     suspend fun insert(entry: DreamEntryEntity)
 
     @Query("SELECT * FROM dream_entry WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): DreamEntryEntity?
+
+    @Query(
+        """
+        SELECT * FROM dream_entry
+        WHERE deleted_at IS NULL
+        ORDER BY recorded_at DESC, id DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getRecentEntries(limit: Int): List<DreamEntryEntity>
 
     @Query("DELETE FROM dream_entry WHERE id = :dreamEntryId")
     suspend fun deleteById(dreamEntryId: String)
@@ -78,6 +87,7 @@ interface DreamEntryDao {
         SET title_final = :titleFinal,
             summary_final = :summaryFinal,
             confirmed_tags_json = :confirmedTagsJson,
+            confirmed_tag_names = :confirmedTagNames,
             review_status = :reviewStatus
         WHERE id = :dreamEntryId
         """
@@ -87,6 +97,7 @@ interface DreamEntryDao {
         titleFinal: String?,
         summaryFinal: String?,
         confirmedTagsJson: String,
+        confirmedTagNames: String,
         reviewStatus: String,
     )
 
@@ -104,19 +115,12 @@ interface DreamEntryDao {
 
     @Query(
         """
-        SELECT 
-            dream_entry.id AS id,
-            dream_entry.recorded_at AS recordedAt,
-            dream_audio_asset.duration_ms AS durationMs,
-            dream_entry.source_type AS sourceType,
-            COALESCE(dream_entry.title_final, dream_entry.title_ai) AS title
-        FROM dream_entry
-        INNER JOIN dream_audio_asset
-            ON dream_audio_asset.dream_entry_id = dream_entry.id
-        WHERE dream_entry.deleted_at IS NULL
-        ORDER BY dream_entry.recorded_at DESC
-        LIMIT :limit
-        """
+        UPDATE dream_entry
+        SET title_final = :title,
+            user_body = coalesce(:body, user_body),
+            updated_at = :updatedAt
+        WHERE id = :id AND deleted_at IS NULL
+        """,
     )
-    suspend fun getRecent(limit: Int): List<DreamEntrySummaryProjection>
+    suspend fun updateJournal(id: String, title: String?, body: String?, updatedAt: Long): Int
 }

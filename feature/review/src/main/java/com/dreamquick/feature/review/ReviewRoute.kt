@@ -24,6 +24,7 @@ fun NavGraphBuilder.reviewScreen(
     generateAiCandidatesUseCase: GenerateAiCandidatesUseCase,
     confirmReviewUseCase: ConfirmReviewUseCase,
     onBack: () -> Unit,
+    enabled: () -> Boolean = { true },
 ) {
     composable(
         route = "$reviewRoute?$dreamEntryIdArg={$dreamEntryIdArg}",
@@ -35,6 +36,7 @@ fun NavGraphBuilder.reviewScreen(
             },
         ),
     ) { backStackEntry ->
+        if (!enabled()) return@composable
         ReviewRoute(
             dreamEntryId = backStackEntry.arguments?.getString(dreamEntryIdArg),
             dreamRepository = dreamRepository,

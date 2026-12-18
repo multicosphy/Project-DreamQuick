@@ -1,19 +1,24 @@
 package com.dreamquick.core.database.repository
 
+import androidx.room.withTransaction
 import com.dreamquick.core.common.lexicon.LexiconTextNormalizer
 import com.dreamquick.core.database.dao.UserLexiconItemDao
+import com.dreamquick.core.database.db.DreamDatabase
 import com.dreamquick.core.database.mapper.toEntity
 import com.dreamquick.core.database.mapper.toModel
 import com.dreamquick.core.domain.repository.LexiconRepository
 import com.dreamquick.core.model.lexicon.UserLexiconItem
 
 class RoomLexiconRepository(
+    private val database: DreamDatabase,
     private val userLexiconItemDao: UserLexiconItemDao,
 ) : LexiconRepository {
     override suspend fun add(item: UserLexiconItem) {
         val prepared = prepareItem(item)
-        validateAliasConflicts(prepared)
-        userLexiconItemDao.insert(prepared.toEntity())
+        database.withTransaction {
+            validateAliasConflicts(prepared)
+            userLexiconItemDao.insert(prepared.toEntity())
+        }
     }
 
     override suspend fun update(item: UserLexiconItem) {
@@ -22,8 +27,10 @@ class RoomLexiconRepository(
         val prepared = prepareItem(
             item = item.copy(createdAt = existing.createdAt),
         )
-        validateAliasConflicts(prepared)
-        userLexiconItemDao.update(prepared.toEntity())
+        database.withTransaction {
+            validateAliasConflicts(prepared)
+            userLexiconItemDao.update(prepared.toEntity())
+        }
     }
 
     override suspend fun delete(id: String) {
@@ -52,22 +59,26 @@ class RoomLexiconRepository(
     }
 
     private suspend fun validateAliasConflicts(item: UserLexiconItem) {
-        val incomingKeys = item.aliases
-            .map(LexiconTextNormalizer::normalizeKey)
-            .filter { it.isNotBlank() }
-            .toSet()
+        val incomingKeys = buildList {
+            add(item.normalizedPhrase)
+            addAll(item.aliases.map(LexiconTextNormalizer::normalizeKey))
+        }.filter { it.isNotBlank() }
+        check(incomingKeys.size == incomingKeys.toSet().size) {
+            "标准词和 alias 归一化后不能重复，请修改后再保存。"
+        }
         if (incomingKeys.isEmpty()) return
 
         val conflictItem = userLexiconItemDao.listAll()
             .map { it.toModel() }
             .firstOrNull { existing ->
-                existing.id != item.id && existing.aliases.any { alias ->
-                    LexiconTextNormalizer.normalizeKey(alias) in incomingKeys
-                }
+                existing.id != item.id && buildList {
+                    add(existing.normalizedPhrase)
+                    addAll(existing.aliases.map(LexiconTextNormalizer::normalizeKey))
+                }.any { key -> key.isNotBlank() && key in incomingKeys }
             }
 
         check(conflictItem == null) {
-            "存在归一化后重复的 alias，请修改后再保存。"
+            "存在归一化后重复的标准词或 alias，请修改后再保存。"
         }
     }
 

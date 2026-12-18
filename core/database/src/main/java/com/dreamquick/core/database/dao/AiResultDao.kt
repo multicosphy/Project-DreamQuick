@@ -8,7 +8,7 @@ import com.dreamquick.core.database.entity.DreamAiResultEntity
 
 @Dao
 interface AiResultDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: DreamAiResultEntity)
 
     @Query(

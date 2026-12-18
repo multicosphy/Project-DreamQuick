@@ -2,12 +2,19 @@ package com.dreamquick.core.domain.usecase
 
 import com.dreamquick.core.domain.ai.AiPostProcessor
 import com.dreamquick.core.domain.repository.AiCandidateWorkflowRepository
+import com.dreamquick.core.domain.repository.DreamRepository
 import com.dreamquick.core.domain.repository.TranscriptRepository
 import com.dreamquick.core.model.ai.AiCandidateSummary
 import com.dreamquick.core.model.ai.AiCandidateTitle
 import com.dreamquick.core.model.ai.AiExtractionResult
 import com.dreamquick.core.model.ai.AiResultData
 import com.dreamquick.core.model.ai.AiResultStatus
+import com.dreamquick.core.model.ai.AiCandidateTag
+import com.dreamquick.core.model.audio.DreamAudioAsset
+import com.dreamquick.core.model.dream.DreamEntry
+import com.dreamquick.core.model.dream.DreamEntrySummary
+import com.dreamquick.core.model.dream.ProcessingStatus
+import com.dreamquick.core.model.dream.ReviewStatus
 import com.dreamquick.core.model.transcript.TranscriptData
 import com.dreamquick.core.model.transcript.TranscriptStatus
 import kotlinx.coroutines.test.runTest
@@ -21,6 +28,7 @@ class GenerateAiCandidatesUseCaseTest {
         val useCase = GenerateAiCandidatesUseCase(
             transcriptRepository = FakeTranscriptRepository(),
             aiCandidateWorkflowRepository = workflowRepository,
+            dreamRepository = CandidateDreamRepository(),
             aiPostProcessor = FakeAiPostProcessor(),
         )
 
@@ -30,6 +38,11 @@ class GenerateAiCandidatesUseCaseTest {
         assertEquals(0, workflowRepository.savedDraft?.version)
         assertEquals("Dream Title", workflowRepository.savedDraft?.titleCandidate?.value)
         assertEquals("Dream summary", workflowRepository.savedDraft?.summaryCandidate?.value)
+        assertEquals(1, workflowRepository.savedDraft?.sourceTranscriptVersion)
+        assertEquals(
+            com.dreamquick.core.common.dream.transcriptSourceFingerprint(FakeTranscriptRepository().getLatest("dream-1")),
+            workflowRepository.savedDraft?.sourceTranscriptHash,
+        )
     }
 }
 
@@ -93,3 +106,23 @@ private class FakeAiPostProcessor : AiPostProcessor {
 }
 
 private fun unused(): Nothing = error("Unused in this test.")
+
+private class CandidateDreamRepository : DreamRepository {
+    override suspend fun saveRecordedDream(entry: DreamEntry, audioAsset: DreamAudioAsset) = unused()
+    override suspend fun getById(id: String): DreamEntry? = unused()
+    override suspend fun getRecent(limit: Int): List<DreamEntrySummary> = unused()
+    override suspend fun getRecentEntries(limit: Int): List<DreamEntry> = emptyList()
+    override suspend fun deleteDream(dreamEntryId: String) = unused()
+    override suspend fun updateTitleFinal(dreamEntryId: String, titleFinal: String?) = unused()
+    override suspend fun updateProcessingState(dreamEntryId: String, processingStatus: ProcessingStatus) = unused()
+    override suspend fun setTranscriptVersion(dreamEntryId: String, version: Int) = unused()
+    override suspend fun updateAiSnapshot(dreamEntryId: String, titleAi: String?, summaryAi: String?, aiResultVersion: Int) = unused()
+    override suspend fun updateFinalReview(
+        dreamEntryId: String,
+        titleFinal: String?,
+        summaryFinal: String?,
+        confirmedTags: List<AiCandidateTag>,
+        reviewStatus: ReviewStatus,
+    ) = unused()
+    override suspend fun updateReviewStatus(dreamEntryId: String, reviewStatus: ReviewStatus) = unused()
+}

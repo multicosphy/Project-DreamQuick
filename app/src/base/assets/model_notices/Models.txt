@@ -1,0 +1,20 @@
+DreamQuick — offline model sources
+
+Speech recognition
+  csukuangfj/sherpa-onnx-paraformer-zh-2023-09-14
+  https://huggingface.co/csukuangfj/sherpa-onnx-paraformer-zh-2023-09-14/tree/def027084691107096b5ebba69785756d63de6c5
+  Files: model.int8.onnx, tokens.txt (unmodified)
+  License listed on the model card: Apache-2.0
+  Runtime: sherpa-onnx 1.13.8
+  https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8
+
+Related dreams
+  sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+  https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/tree/e8f8c211226b894fcb81acc59f3b34ba3efd5f42
+  Files: onnx/model_qint8_arm64.onnx, tokenizer.json (unmodified)
+  License listed on the model card: Apache-2.0
+  Runtime: ONNX Runtime 1.24.3
+  https://github.com/microsoft/onnxruntime/tree/v1.24.3
+  License: MIT
+
+See Apache-2.0.txt, ONNX-Runtime-MIT.txt and ONNX-Runtime-ThirdParty.txt in this folder.

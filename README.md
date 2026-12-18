@@ -1,107 +1,69 @@
-# 梦境速记 / DreamQuick
+<h1 align="center">梦境速记 · DreamQuick</h1>
 
-DreamQuick 是一个本地优先的 Android 梦境记录应用，用于录音、转写、整理和回顾梦境内容。项目当前处于 MVP 阶段，重点覆盖录音入口、历史记录、详情编辑、回顾流程、用户词表和本地中文 ASR 降级链路。
+<p align="center">一款中英双语的 Android 梦境日记。醒来时留住几句话，白天再找找以前梦见过什么。</p>
 
-## Project Goals
+<p align="center">
+  <a href="docs/README.en.md">English</a> ·
+  <a href="docs/BUILD.md">构建与模型</a> ·
+  <a href="docs/ARCHITECTURE.md">技术设计</a> ·
+  <a href="tools/eval/README.md">检索实验</a>
+</p>
 
-- 用 Jetpack Compose 构建梦境记录、转写、编辑和回顾的最小可用体验。
-- 使用 Room 保存梦境、转写文本、音频资产、AI 处理结果、处理任务和用户词表。
-- 接入 Sherpa ONNX 本地中文 ASR，并保留可降级的转写与文本后处理架构。
-- 保持模块边界清晰，便于后续接入更完整的 AI 总结、标签、检索和同步能力。
+![夜间界面设计稿，从录音到两篇原文对照，使用虚构梦记](docs/images/night.png)
 
-## Directory Structure
+> 我又回到那个车站。站台很长，两边都看不到头。广播在叫我。
 
-```text
-app/                 Android application entry point, DI wiring, navigation
-core/audio/          Recording, playback, ASR, punctuation and lexicon correction
-core/common/         Shared result, error, time and text utilities
-core/database/       Room database, DAO, entities, migrations and repositories
-core/datastore/      User preference persistence
-core/domain/         Domain interfaces and contracts
-core/model/          Shared model types
-core/ui/             Shared Compose UI primitives
-feature/home/        Home screen and recent dream entry state
-feature/record/      Recording flow
-feature/history/     Dream history list and editing flow
-feature/detail/      Detail page, transcript editing and audio actions
-feature/review/      Review and resolved review screens
-feature/settings/    Settings and user lexicon screens
-工程prd/              Product requirements, architecture contracts and implementation notes
-```
+有时候只记得这一句。点一下月亮开始录音，再点一下保存。身边有人熟睡，就选「写下来」。首页不展示旧梦，录音保存后也不用等转写。
 
-## Data Sources
+### 醒来之后
 
-- 用户数据来自设备本地输入，包括录音、转写文本、标题、梦境条目、回顾状态和用户词表。
-- 默认持久化层为本地 Room 数据库和 DataStore。
-- 本地 ASR 使用 `app/src/main/assets/sherpa-onnx/` 下的 Sherpa ONNX 中文模型资源。
-- 项目不默认依赖云端数据源；后续如接入云端 AI 或同步服务，应在对应模块和文档中补充数据来源、权限和隐私说明。
+- **回听和补写**　保留原声和原始转写。新录音结合停顿和上下文断句，长段落会换行。手改的正文优先显示。
+- **翻旧梦**　搜原文，或写一句「一直赶不上车」，从中文和英文记录里找相近片段。在两篇原文之间来回读，决定要不要把它们连起来。
+- **留在手机上**　可用指纹或设备密码锁住旧梦。录音、文字和索引存在应用私有目录。没有云备份，卸载前请留意本地数据。
 
-## Run Locally
+### 从源码试用
 
-Prerequisites:
-
-- Android Studio 或可用的 Android SDK
-- JDK 17
-- Git LFS，用于拉取 `.onnx` 模型文件
-- Windows PowerShell 示例命令默认使用 `gradlew.bat`
-
-Clone and build:
+项目处于 **0.2.2 体验阶段**。需要 JDK 17、Android SDK 36 和一台 Android 8.0 以上的 ARM64 手机。首次构建需联网获取编译依赖。
 
 ```powershell
-git lfs install
-git clone https://github.com/multicosphy/Project-DreamQuick.git
-cd Project-DreamQuick
-.\gradlew.bat :app:assembleDebug
+# 轻量版，录音、回听、写梦、原文搜索和手动关联
+.\gradlew.bat -PphonePreview=true -PlightPreview=true :app:assembleDebug
+
+# 增强版，可再导入中英转写或语义检索模型
+.\gradlew.bat -PphonePreview=true :app:assembleDebug
 ```
 
-## Verification Commands
+选其中一条即可。两种构建都生成 `app/build/outputs/apk/debug/app-debug.apk`。体验版共用独立包名，升级时请使用相同签名，保留已安装的应用。
 
-Build:
+| 需要的能力 | 可选文件 | 增加的模型空间 |
+| --- | --- | ---: |
+| 录音、写梦、回听和原文搜索 | 无 | 0 MB |
+| 将中英文录音转成文字 | [Paraformer](docs/BUILD.md#离线模型) | 243.45 MB |
+| 跨语言寻找相似梦境 | [多语言 MiniLM](docs/BUILD.md#离线模型) | 127.49 MB |
 
-```powershell
-.\gradlew.bat :app:assembleDebug
-```
+[如何准备模型、运行测试和构建商店包 →](docs/BUILD.md)
 
-Focused compile checks:
+### 两次坐电梯，算同一个梦吗？
 
-```powershell
-.\gradlew.bat :feature:home:compileDebugKotlin :feature:record:compileDebugKotlin :feature:history:compileDebugKotlin :feature:detail:compileDebugKotlin
-```
+一台电梯冲过顶楼，所有按键都失灵。另一晚，电梯修好了，顺利到达顶楼。还有一晚，缆车越过终点，怎么拉刹车也停不下来。
 
-Unit tests:
+人可能记得的是失控感。现在的模型更容易认出电梯。我们把这样的片段写成了[可以复跑的中英测试题](tools/eval/dream_pairs.tsv)，也保留了效果不理想的实验。
 
-```powershell
-.\gradlew.bat test
-```
+| 同一批 18 道困难题 | 把指定情节排在同场景干扰项之前 | 指定情节进入前三 |
+| --- | ---: | ---: |
+| [原文向量检索](core/embedding/README.md) | 2 | 12 |
+| [取前五条交给多语言重排模型](tools/eval/mmarco/README.md) | 1 | 7 |
 
-Focused unit tests used by recent implementation work:
+这里比较未按阈值过滤的排序。题目是人工设计的极端情况，不能代表个人日记的命中率。应用只在你主动查找时列出片段。也可以[换条线索](tools/eval/focus/README.md)，说清自己在意的细节。自动解梦尚未提供。
 
-```powershell
-.\gradlew.bat :core:common:test :core:domain:test :feature:home:testDebugUnitTest :feature:history:testDebugUnitTest
-```
+### 从哪里读代码
 
-Android lint:
+| 入口 | 可以看到什么 |
+| --- | --- |
+| [app](app/src/main/java/com/dreamquick/app) | 导航、隐私锁、后台任务与模型管理 |
+| [feature](feature) | 录音、梦记列表、阅读、编辑和设置 |
+| [core/audio](core/audio) · [core/embedding](core/embedding) | 音频恢复、离线转写、断句与语义向量 |
+| [core/domain](core/domain) · [core/database](core/database) | 保存顺序、任务状态、检索规则和数据迁移 |
+| [tools](tools) · [真机检查](docs/DEVICE_CHECKS.md) | 模型校验、可复现实验与 Android 验收步骤 |
 
-```powershell
-.\gradlew.bat lint
-```
-
-There is no separate formatter or typecheck plugin currently configured. Formatting follows `.editorconfig`; Kotlin/Android compile tasks are the practical typecheck.
-
-## Agent Handoff
-
-- Repo-level agent guidance lives in `AGENTS.md`.
-- New Codex sessions should read `工程prd/NEXT_CHAT_BOOTSTRAP.md` and `工程prd/IMPLEMENTATION_STATUS.md` before planning implementation work.
-- Architecture-sensitive changes should also read `工程prd/Doc 01-android_项目模块依赖图与模块职责清单_v_0.md` and the task-specific contract under `工程prd/`.
-- Keep feature modules behind `core/domain` use cases and repository contracts. Do not let feature screens or ViewModels access DAO, filesystem, recorder, player, ASR, or AI implementation classes directly.
-
-## Version Control Notes
-
-- 仓库按个人项目规则命名为 `Project-DreamQuick`。
-- `README.md` 使用中文说明项目定位，仓库名使用英文以避免 URL、命令行和跨平台路径编码问题。
-- `local.properties`、Gradle 构建产物、IDE 缓存和本地编辑器状态不会进入 Git。
-- `*.onnx` 通过 Git LFS 管理，避免把 100MB 以上的大模型文件写入普通 Git 对象。
-
-## License
-
-No license has been declared yet.
+图为界面设计稿，内容均为虚构。字体、模型和运行库见[第三方说明](docs/BUILD.md#来源与许可)。

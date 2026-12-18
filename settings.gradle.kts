@@ -15,6 +15,17 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        exclusiveContent {
+            forRepository {
+                ivy {
+                    name = "SherpaOfficialRelease"
+                    url = uri("https://github.com/k2-fsa/sherpa-onnx/releases/download")
+                    patternLayout { artifact("v[revision]/[artifact]-[revision].[ext]") }
+                    metadataSources { artifact() }
+                }
+            }
+            filter { includeModule("com.k2fsa.sherpa.onnx", "sherpa-onnx-static-link-onnxruntime") }
+        }
     }
 }
 
@@ -22,6 +33,9 @@ rootProject.name = "DreamQuick"
 
 include(
     ":app",
+    ":dream_speech",
+    ":dream_semantics",
+    ":core:embedding",
     ":core:common",
     ":core:domain",
     ":core:model",
@@ -35,4 +49,5 @@ include(
     ":feature:detail",
     ":feature:review",
     ":feature:settings",
+    ":feature:wake",
 )
